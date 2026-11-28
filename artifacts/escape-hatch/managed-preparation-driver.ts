@@ -81,6 +81,73 @@ export function loadTrustedEvidence(
   };
 }
 
+/** Advisory traversal census. Counts only; never records text, URLs, values, IDs,
+ * hidden field contents, cookies, tokens or screenshots. No input effect. */
+export type ApplicationEnvironmentShape = {
+  visibleControls: number;
+  hiddenControls: number;
+  requiredControls: number;
+  disabledControls: number;
+  formCount: number;
+  incomplete: boolean;
+};
+
+export async function observeApplicationEnvironment(page: Page): Promise<ApplicationEnvironmentShape> {
+  const before = page.url();
+  const shape = await page.evaluate(() => {
+    const result = { visibleControls: 0, hiddenControls: 0, requiredControls: 0,
+      disabledControls: 0, formCount: 0, incomplete: false };
+    const selector = 'input,textarea,select,button,[role="button"],[role="combobox"],[role="textbox"],[role="checkbox"],[role="radio"],[role="switch"],[contenteditable="true"],form';
+    // Restrict work and privacy exposure to structural facts, including open shadow roots.
+    const roots: (Document | ShadowRoot)[] = [document];
+    let visited = 0;
+    for (const root of roots) {
+      for (const node of root.querySelectorAll('*')) {
+        if (++visited > 4096) { result.incomplete = true; return result; }
+        if (node.shadowRoot) roots.push(node.shadowRoot);
+        if (node.tagName === 'IFRAME') result.incomplete = true;
+        if (!node.matches(selector)) continue;
+        if (node.tagName === 'FORM') { result.formCount++; continue; }
+        const visible = node.getClientRects().length > 0 &&
+          !['hidden','collapse'].includes(getComputedStyle(node).visibility) &&
+          !node.closest('[hidden],[aria-hidden="true"]');
+        if (visible) result.visibleControls++; else result.hiddenControls++;
+        if (node.hasAttribute('required') || node.getAttribute('aria-required') === 'true') result.requiredControls++;
+        if (node.matches(':disabled') || node.getAttribute('aria-disabled') === 'true') result.disabledControls++;
+      }
+    }
+    return result;
+  });
+  if (page.url() !== before) return { ...shape, incomplete: true };
+  return shape;
+}
+
+/** An independently supplied visual count can corroborate the DOM census.
+ * Two distinct host capture references and stable scoped page identity are
+ * required. Even agreement is advisory, never navigation or submission authority.
+ * The caller supplies opaque capture references, not raw screen/DOM content. */
+export function reconcileEnvironmentObservations(
+  first: { captureRef: string; pageKey: string; dom: ApplicationEnvironmentShape; visualControlCount: number },
+  second: { captureRef: string; pageKey: string; dom: ApplicationEnvironmentShape; visualControlCount: number },
+): { state: 'ADVISORY_ONLY' | 'UNVERIFIED'; effectAuthorized: false; shape?: ApplicationEnvironmentShape } {
+  const deny = { state: 'UNVERIFIED' as const, effectAuthorized: false as const };
+  const validRef = (x: unknown) => typeof x === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(x);
+  const keys = ['visibleControls','hiddenControls','requiredControls','disabledControls','formCount'] as const;
+  if (!first || !second || !validRef(first.captureRef) || !validRef(second.captureRef) ||
+      first.captureRef === second.captureRef || !validRef(first.pageKey) || first.pageKey !== second.pageKey ||
+      !first.dom || !second.dom || first.dom.incomplete !== false || second.dom.incomplete !== false ||
+      !keys.every(k => Number.isInteger(first.dom[k]) && first.dom[k] >= 0 && first.dom[k] <= 4096 &&
+        first.dom[k] === second.dom[k]) ||
+      first.dom.requiredControls > first.dom.visibleControls + first.dom.hiddenControls ||
+      first.dom.disabledControls > first.dom.visibleControls + first.dom.hiddenControls ||
+      first.visualControlCount !== first.dom.visibleControls || second.visualControlCount !== second.dom.visibleControls) return deny;
+  return { state: 'ADVISORY_ONLY', effectAuthorized: false, shape: {
+    visibleControls: first.dom.visibleControls, hiddenControls: first.dom.hiddenControls,
+    requiredControls: first.dom.requiredControls, disabledControls: first.dom.disabledControls,
+    formCount: first.dom.formCount, incomplete: false,
+  } };
+}
+
 export async function observePrimaryControl(page: Page): Promise<ControlObservation | null> {
   return await page.evaluate(() => {
     const marked = Array.from(document.querySelectorAll<HTMLElement>('[data-control-id]'));

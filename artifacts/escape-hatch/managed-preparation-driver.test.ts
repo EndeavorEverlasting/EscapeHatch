@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { ADAPTER_EVIDENCE_SCHEMA } from './application-navigation-policy.ts';
 import {
   loadTrustedEvidence,
+  reconcileEnvironmentObservations,
   type TrustedAdapterRegistry,
 } from './managed-preparation-driver.ts';
 
@@ -43,4 +44,17 @@ test('managed browser progression contract exists and preserves MV3 auto-nav pro
   assert.ok(progression.preparation_states.REVIEW_READY);
   assert.ok(progression.preparation_states.REVIEW_REQUIRED);
   assert.ok(progression.preparation_states.BLOCKED);
+});
+
+test('traversal corroboration is advisory, redacted, and rejects drift or incomplete inventory', () => {
+  const dom = { visibleControls: 3, hiddenControls: 1, requiredControls: 2, disabledControls: 0, formCount: 1, incomplete: false };
+  const a = { captureRef: 'capture-1', pageKey: 'page-1', dom, visualControlCount: 3 };
+  const b = { ...a, captureRef: 'capture-2' };
+  assert.deepEqual(reconcileEnvironmentObservations(a,b), { state: 'ADVISORY_ONLY', effectAuthorized: false, shape: dom });
+  for (const changed of [a, { ...b, pageKey: 'page-2' }, { ...b, visualControlCount: 2 },
+    { ...b, dom: { ...dom, incomplete: true } }, { ...b, dom: { ...dom, hiddenControls: 2 } }]) {
+    assert.deepEqual(reconcileEnvironmentObservations(a,changed), { state: 'UNVERIFIED', effectAuthorized: false });
+  }
+  const injected = { ...dom, hiddenValue: 'private-fixture-value' };
+  assert.doesNotMatch(JSON.stringify(reconcileEnvironmentObservations({ ...a, dom: injected }, { ...b, dom: injected })), /private-fixture-value/);
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTutorialGuidance } from './tutorial-voice-control';
 import { Link } from 'wouter';
 import registry from '../../../../contracts/application-journey-scenes.v1.json' with { type: 'json' };
 import { effectiveOpportunityDecision, evaluateOpportunityRubric, readOpportunityRubric, type OpportunityDecision } from '@/lib/opportunity-fit';
@@ -10,6 +11,7 @@ const selectStyle = 'mt-1 block w-full rounded-lg border border-input bg-card p-
 export function OpportunityDecisionGuide({ application, onDecision }: { application: Application; onDecision: (value: OpportunityDecision) => void }) {
   const [step, setStep] = useState(0);
   const scene = scenes[step];
+  useTutorialGuidance({ kind: 'decision', id: scene.id }, 25);
   const decision = effectiveOpportunityDecision(application.notes, application.opportunityDecision);
   const rubric = readOpportunityRubric(application.notes);
   const match = rubric && rubric !== 'invalid' ? evaluateOpportunityRubric(rubric) : null;

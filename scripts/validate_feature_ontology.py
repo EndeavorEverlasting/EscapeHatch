@@ -148,6 +148,9 @@ def validate(ontology, journey, tracked, read_text, exists):
         "default_enabled": True, "storage_key": "escapehatch.tutorial-voice.v1",
         "copy_authority": "public_canonical_scene_and_stop_text_only",
         "single_owner": VOICE, "root_owner": VOICE_ROOT, "runtime_proof": "not_certified",
+        "animation": {"owner": VOICE, "stylesheet": "artifacts/escape-hatch/src/index.css",
+                      "toggle": "shared_with_narration", "motion": "scene_entry_once",
+                      "reduced_motion": "disabled", "runtime_proof": "not_certified"},
     }, "tutorial voice policy, persistence or proof boundary drift")
     require(owners.get(VOICE) == "journey-guidance" and owners.get(VOICE_ROOT) == "cockpit-ui",
             "single voice controller or root is not mapped")
@@ -158,6 +161,13 @@ def validate(ontology, journey, tracked, read_text, exists):
             "registry.scenes.find" in voice_source and "registry.supplemental_guides.find" in voice_source and
             "speechSynthesis" in voice_source and "TutorialVoiceProvider" in read_text(VOICE_ROOT),
             "voice controller must consume canonical guidance and one mounted provider")
+
+    css = read_text(voice["animation"]["stylesheet"])
+    require("key={sceneKey}" in voice_source and "data-tutorial-enabled={enabled}" in voice_source and
+            "tutorial-scene-avatar" in voice_source and "registry.opportunity_decision_scenes.find" in voice_source and
+            '.tutorial-scene-avatar[data-tutorial-enabled="true"]' in css and
+            "tutorial-scene-enter" in css and "prefers-reduced-motion: reduce" in css,
+            "tutorial animation or decision narration is disconnected")
 
     def check_links(row, label):
         ids = unique_strings(row.get("feature_ids"), f"feature links for {label}")
@@ -217,6 +227,10 @@ def validate(ontology, journey, tracked, read_text, exists):
                 "decision implementation outside linked features: " + label)
         require(decision.get("avatar") is True and isinstance(decision.get("coach_prompt"), str)
                 and bool(decision["coach_prompt"].strip()), "missing decision avatar coaching: " + label)
+        check_links(decision, label)
+        require(decision["avatar_guide"]["copy_owner"] == "coach_prompt" and
+                decision["avatar_guide"]["next_action_owner"] == "next",
+                "decision guidance semantics drift: " + label)
     stops = journey.get("guide_stops")
     require(isinstance(stops, list) and bool(stops), "missing workspace guide stops")
     unique_strings([s.get("id") for s in stops], "guide stop IDs")
@@ -237,6 +251,11 @@ def validate(ontology, journey, tracked, read_text, exists):
         require(row["avatar_guide"]["copy_owner"] == "detail" and
                 row["avatar_guide"]["next_action_owner"] == "action" and row.get("detail") and row.get("action"),
                 f"supplemental guide must use canonical detail/action: {row['id']}")
+    # Compare actual cockpit route declarations against the canonical journey.
+    app = read_text("artifacts/escape-hatch/src/App.tsx")
+    routes = set(re.findall(r'<Route path="([^"]+)"', app))
+    declared_routes = {row["wayfinding"]["route"] for row in scenes} | {row["route"] for row in stops}
+    require(bool(routes) and routes == declared_routes, "public route coverage drift")
     return {"tracked": len(tracked), "mapped": len(owners), "unmapped": 0,
             "stale": 0, "features": len(feature_ids), "scenes": len(scene_ids), "decision_scenes": len(decisions), "guide_stops": len(stops), "supplemental_guides": len(supplemental_ids)}
 

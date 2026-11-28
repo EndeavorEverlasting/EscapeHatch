@@ -8,7 +8,7 @@ const containerWorkspace = import.meta.env.VITE_ESCAPEHATCH_CONTAINER === '1';
 
 // Speak public tutorial copy only: never pass applicant names, documents or answers
 // to a browser speech engine. The visual guide remains the source of navigation.
-type Target = { kind: 'route' | 'scene' | 'stop' | 'supplemental'; id: string; nextId?: string };
+type Target = { kind: 'route' | 'scene' | 'stop' | 'supplemental' | 'decision'; id: string; nextId?: string };
 type RegisteredTarget = { target: Target; priority: number };
 type PublicGuidance = { label: string; narration: string };
 const emptyGuidance: PublicGuidance = { label: '', narration: '' };
@@ -24,13 +24,17 @@ function sceneCopy(id: string, nextId?: string): PublicGuidance {
 function narrationFor(target?: Target): PublicGuidance {
   if (!target) return emptyGuidance;
   if (target.kind === 'scene') return sceneCopy(target.id, target.nextId);
+  if (target.kind === 'decision') {
+    const scene = registry.opportunity_decision_scenes.find(item => item.id === target.id);
+    return scene ? { label: scene.title, narration: scene.coach_prompt } : emptyGuidance;
+  }
   if (target.kind === 'supplemental') {
     const guide = registry.supplemental_guides.find(item => item.id === target.id);
     return guide ? { label: guide.title, narration: guide.title + '. ' + guide.detail + ' ' + guide.action + '.' } : emptyGuidance;
   }
   if (target.kind === 'route' && target.id === '/') {
     const home = sceneCopy('HOME_READY');
-    return { label: home.label, narration: 'Welcome to EscapeHatch! I will guide you through your application journey. ' + home.narration + ' You decide what reaches an employer. Turn my voice off at any time.' };
+    return { label: home.label, narration: 'Welcome to EscapeHatch! I will guide you through your application journey. ' + home.narration + ' You decide what reaches an employer. Turn the tutorial off at any time.' };
   }
   const stop = target.kind === 'stop' ? registry.guide_stops.find(row => row.id === target.id) : getWorkspaceGuide(target.id);
   if (!stop) return emptyGuidance;
@@ -51,6 +55,7 @@ type VoiceContextValue = {
   enabled: boolean;
   status: VoiceStatus;
   label: string;
+  sceneKey: string;
   toggle: () => void;
   publish: (key: string, target: Target | null, priority: number) => void;
 };
@@ -84,6 +89,7 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
   }, []);
   const active = Object.values(targets).sort((a, b) => b.priority - a.priority)[0]?.target;
   const { label, narration } = narrationFor(active);
+  const sceneKey = active ? `${active.kind}:${active.id}:${active.nextId ?? ''}` : 'idle';
 
   useEffect(() => {
     const synth = window.speechSynthesis;
@@ -167,7 +173,7 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
     setEnabled(next);
   }
 
-  return <VoiceContext.Provider value={{ enabled, status, label, toggle, publish }}>{children}</VoiceContext.Provider>;
+  return <VoiceContext.Provider value={{ enabled, status, label, sceneKey, toggle, publish }}>{children}</VoiceContext.Provider>;
 }
 
 /** One visible mute control in each mounted host surface; the provider owns speech. */
@@ -175,18 +181,18 @@ export function TutorialVoiceControl({ route }: { route?: string }) {
   useTutorialGuidance(route ? { kind: 'route', id: route } : null, 1);
   const voice = useContext(VoiceContext);
   if (!voice) return null;
-  const { enabled, status, label, toggle } = voice;
+  const { enabled, status, label, sceneKey, toggle } = voice;
   return <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="tutorial-voice-control">
-    <img src="/escapehatch-mascot.webp" width={32} height={32} alt="" aria-hidden="true" data-testid="tutorial-voice-avatar" className="h-8 w-8 shrink-0" />
+    <img key={sceneKey} src="/escapehatch-mascot.webp" width={64} height={64} alt="" aria-hidden="true" data-testid="tutorial-voice-avatar" data-scene={sceneKey} data-tutorial-enabled={enabled} className="tutorial-scene-avatar h-16 w-16 shrink-0 object-contain" />
     <button type="button" aria-pressed={enabled} aria-label={enabled ? 'Turn tutorial voice off' : 'Turn tutorial voice on'}
-      onClick={toggle} data-testid="button-tutorial-voice"
+      onClick={toggle} title="Toggle spoken guidance and avatar animation" data-testid="button-tutorial-voice"
       className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-xs font-bold text-foreground hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
       {enabled ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
-      Tutorial voice {enabled ? 'on' : 'off'}
+      Tutorial {enabled ? 'on' : 'off'}
     </button>
     {label && <span className="text-xs font-semibold text-primary" data-testid="tutorial-voice-current">{label}</span>}
     <span className="text-xs text-muted-foreground" data-testid="tutorial-voice-status">
-      {enabled && status === 'waiting' ? 'Voice will start after your next interaction.' : enabled && status === 'unavailable' ? 'Voice unavailable. The written tutorial is still here.' : enabled && status === 'speaking' ? 'Speaking guidance' : enabled ? 'Spoken guidance follows your journey.' : 'Written guidance remains available.'}
+      {enabled && status === 'waiting' ? 'Voice will start after your next interaction.' : enabled && status === 'unavailable' ? 'Voice unavailable. The written tutorial is still here.' : enabled && status === 'speaking' ? 'Speaking guidance' : enabled ? 'Spoken guidance and avatar motion follow your journey.' : 'Narration and avatar motion are off. Written guidance remains available.'}
     </span>
   </div>;
 }

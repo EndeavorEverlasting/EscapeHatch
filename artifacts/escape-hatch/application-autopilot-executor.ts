@@ -121,9 +121,13 @@ export async function prepareToFinalReview(
       return finish('REVIEW_REQUIRED', 'page_changed_during_preparation', pagesPrepared, intermediateSteps, evidenceRefs);
     }
 
-    const pending = [...(preparation.unresolved || []), ...(ready.unresolvedRequired || []),
-      ...(ready.validationErrors || [])];
-    if (!ready.uploadsVerified) pending.push('required_document_verification');
+    if (![preparation.unresolved, ready.unresolvedRequired, ready.validationErrors, ready.manualGates]
+      .every(list => Array.isArray(list) && list.every(item => typeof item === 'string' && item.trim().length > 0))) {
+      return finish('REVIEW_REQUIRED', 'required_inventory_unverified',
+        pagesPrepared, intermediateSteps, evidenceRefs);
+    }
+    const pending = [...preparation.unresolved, ...ready.unresolvedRequired, ...ready.validationErrors];
+    if (ready.uploadsVerified !== true) pending.push('required_document_verification');
     if (pending.length) return finish('REVIEW_REQUIRED', 'required_preparation_unverified',
       pagesPrepared, intermediateSteps, evidenceRefs, pending);
 
@@ -134,8 +138,30 @@ export async function prepareToFinalReview(
 
     // Terminal always wins, even when the accessible name says Next or Continue.
     if (verdict.effectClass === 'TERMINAL_APPLICATION_COMMIT') {
+      if (ready.manualGates.length) {
+        return finish('REVIEW_REQUIRED', 'manual_gate_before_terminal_review',
+          pagesPrepared, intermediateSteps, evidenceRefs, ready.manualGates);
+      }
+      // A terminal-ready projection is itself a safety boundary: independently
+      // re-observe the exact control and requirement inventory before returning it.
+      const fresh = await driver.inspect();
+      const freshError = pageInvalid(fresh, authorization);
+      if (freshError || !fresh.control || !sameControl(ready.control, fresh.control) ||
+          fresh.pageFingerprint !== pageKey ||
+          ![fresh.unresolvedRequired, fresh.validationErrors, fresh.manualGates]
+            .every(list => Array.isArray(list) && list.length === 0) ||
+          fresh.uploadsVerified !== true) {
+        return finish('REVIEW_REQUIRED', 'terminal_review_state_drift',
+          pagesPrepared, intermediateSteps, evidenceRefs);
+      }
+      const finalVerdict = classifyNavigationAction(fresh.control, fresh.trustedEvidence, authorization, now());
+      evidenceRefs.push(...finalVerdict.evidenceRefs);
+      if (finalVerdict.effectClass !== 'TERMINAL_APPLICATION_COMMIT') {
+        return finish('REVIEW_REQUIRED', 'terminal_review_authority_drift',
+          pagesPrepared, intermediateSteps, evidenceRefs, finalVerdict.blockers);
+      }
       return finish('REVIEW_READY', 'terminal_action_reserved_for_operator',
-        pagesPrepared, intermediateSteps, evidenceRefs, ready.manualGates);
+        pagesPrepared, intermediateSteps, evidenceRefs);
     }
     if ((ready.manualGates || []).length) {
       return finish('REVIEW_REQUIRED', 'manual_gate_before_intermediate_navigation',

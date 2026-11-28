@@ -102,7 +102,8 @@ test('CAPTCHA/attestation on an intermediate page becomes a manual gate; final l
   const final = snapshot('final', 'Submit', 'TERMINAL_APPLICATION_COMMIT');
   final.manualGates = ['legal_attestation'];
   const accepted = await prepareToFinalReview(simulator([final]).driver, AUTH, clock);
-  assert.equal(accepted.state, 'REVIEW_READY');
+  assert.equal(accepted.state, 'REVIEW_REQUIRED');
+  assert.equal(accepted.code, 'manual_gate_before_terminal_review');
   assert.deepEqual(accepted.pendingManual, ['legal_attestation']);
 });
 
@@ -159,4 +160,46 @@ test('non-deterministic writer cannot be used as a hidden agent fill channel', a
   };
   const result = await prepareToFinalReview(driver, AUTH, clock);
   assert.equal(result.code, 'non_deterministic_preparation');
+});
+
+test('final review rechecks the same control and refuses newly revealed required fields', async () => {
+  const initial = snapshot('review', 'Submit', 'TERMINAL_APPLICATION_COMMIT');
+  const changed = { ...initial, unresolvedRequired: ['newly_revealed_required_answer'] };
+  let observations = 0;
+  const driver: PreparationDriver = {
+    async inspect() { return ++observations < 3 ? initial : changed; },
+    async prepareCurrentPage() { return { deterministic: true, unresolved: [] }; },
+    async activateVerifiedIntermediate() { throw new Error('terminal must not activate'); },
+  };
+  const result = await prepareToFinalReview(driver, AUTH, clock);
+  assert.equal(result.state, 'REVIEW_REQUIRED');
+  assert.equal(result.code, 'terminal_review_state_drift');
+  assert.equal(result.finalActionActivated, false);
+});
+
+test('missing terminal inventory and nonboolean upload proof fail closed', async () => {
+  const malformed = snapshot('review', 'Submit', 'TERMINAL_APPLICATION_COMMIT');
+  malformed.manualGates = undefined as unknown as string[];
+  const first = simulator([malformed]);
+  assert.equal((await prepareToFinalReview(first.driver, AUTH, clock)).code, 'required_inventory_unverified');
+  assert.deepEqual(first.activations, []);
+  const unverified = snapshot('upload', 'Submit', 'TERMINAL_APPLICATION_COMMIT');
+  unverified.uploadsVerified = 'yes' as unknown as boolean;
+  const second = simulator([unverified]);
+  assert.equal((await prepareToFinalReview(second.driver, AUTH, clock)).code, 'required_preparation_unverified');
+  assert.deepEqual(second.activations, []);
+});
+
+test('terminal effect evidence drift does not produce review-ready or activate a control', async () => {
+  const initial = snapshot('review', 'Submit', 'TERMINAL_APPLICATION_COMMIT');
+  const changed = { ...initial, trustedEvidence: null };
+  let observations = 0;
+  const driver: PreparationDriver = {
+    async inspect() { return ++observations < 3 ? initial : changed; },
+    async prepareCurrentPage() { return { deterministic: true, unresolved: [] }; },
+    async activateVerifiedIntermediate() { throw new Error('terminal must not activate'); },
+  };
+  const result = await prepareToFinalReview(driver, AUTH, clock);
+  assert.equal(result.code, 'terminal_review_authority_drift');
+  assert.equal(result.finalActionActivated, false);
 });

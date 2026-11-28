@@ -140,13 +140,16 @@ test('avatar walks independent opportunity decision scenes and persists the chos
   await page.goto('/applications?opportunityId=decision-guide');
   const guide = page.getByTestId('opportunity-decision-guide');
   await expect(guide).toHaveAttribute('data-scene', 'MATCH_REVIEW');
+  await expect(page.getByTestId('tutorial-voice-current')).toHaveText('Review the match');
   await expect(guide.getByTestId('decision-avatar')).toBeVisible();
   await expect(guide).toContainText('Work arrangement: mismatch');
   await guide.getByRole('button', { name: 'Next step' }).click();
   await expect(guide).toHaveAttribute('data-scene', 'JOB_DESIRE');
+  await expect(page.getByTestId('tutorial-voice-current')).toHaveText('Do you want this job?');
   await guide.getByLabel('Job desire').selectOption('do_not_want');
   await guide.getByRole('button', { name: 'Next step' }).click();
   await expect(guide).toHaveAttribute('data-scene', 'APPLICATION_DECISION');
+  await expect(page.getByTestId('tutorial-voice-current')).toHaveText('Do you want to apply?');
   await guide.getByLabel('Application decision').selectOption('apply');
   await guide.getByLabel('Application purpose').selectOption('interview_practice');
   await expect(guide.getByRole('link', { name: 'Prepare this application' })).toHaveAttribute('href', '/assist?opportunityId=decision-guide');
@@ -255,4 +258,27 @@ test('changing the active managed scene updates narration without changing the r
   await expect(page.getByTestId('tutorial-voice-current')).toHaveText('Ask me only for information you cannot verify');
   await expect.poll(async () => (await voiceEvidence(page)).spoken.at(-1)).toContain('Ask me only for information you cannot verify');
   await expect(page.getByTestId('button-tutorial-voice')).toHaveAttribute('aria-pressed', 'true');
+});
+
+
+test('tutorial toggle gates scene-entry motion across mapped routes and reduced motion', async ({ page }) => {
+  test.setTimeout(90_000);
+  await stubTutorialSpeech(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const routes = new Set([...registry.scenes.map(scene => scene.wayfinding.route), ...registry.guide_stops.map(stop => stop.route)]);
+  const avatar = page.getByTestId('tutorial-voice-avatar');
+  for (const route of routes) {
+    await page.goto(route);
+    await expect(avatar, route).toBeVisible();
+    await expect(avatar, route).toHaveCSS('animation-name', 'tutorial-scene-enter');
+  }
+  await page.getByTestId('button-tutorial-voice').click();
+  await expect(avatar).toHaveCSS('animation-name', 'none');
+  await page.goto('/profile');
+  await expect(avatar).toHaveCSS('animation-name', 'none');
+  await page.getByTestId('button-tutorial-voice').click();
+  await expect(avatar).toHaveCSS('animation-name', 'tutorial-scene-enter');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(avatar).toHaveCSS('animation-name', 'none');
+  await expect(avatar).toBeVisible();
 });

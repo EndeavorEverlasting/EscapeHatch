@@ -155,6 +155,25 @@ class FeatureOntologyTests(unittest.TestCase):
         with self.assertRaisesRegex(OntologyError, "outside linked features"):
             self.check(journey=candidate)
 
+    def test_animation_toggle_binding_cannot_drift(self):
+        candidate = deepcopy(self.journey)
+        candidate['tutorial_voice']['animation']['toggle'] = 'independent'
+        with self.assertRaisesRegex(OntologyError, 'voice policy'):
+            self.check(journey=candidate)
+
+    def test_new_public_route_requires_guidance(self):
+        def changed(path):
+            body = (ROOT / path).read_text(encoding='utf-8')
+            return body + '\n<Route path="/unmapped-new-scene" />' if path.endswith('/src/App.tsx') else body
+        with self.assertRaisesRegex(OntologyError, 'public route coverage drift'):
+            self.check(reader=changed)
+
+    def test_missing_decision_narration_binding(self):
+        candidate = deepcopy(self.journey)
+        candidate['opportunity_decision_scenes'][0]['avatar_guide']['voice_paths'].remove(candidate['tutorial_voice']['single_owner'])
+        with self.assertRaisesRegex(OntologyError, 'unmapped voice binding'):
+            self.check(journey=candidate)
+
     def test_no_runtime_proof_inflation(self):
         candidate = deepcopy(self.journey)
         candidate["scenes"][0]["avatar_guide"]["native_runtime_proof"] = "certified"

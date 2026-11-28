@@ -1365,13 +1365,31 @@
       "avatar": true,
       "feature_ids": [
         "opportunity-tracking",
-        "cockpit-ui"
+        "cockpit-ui",
+        "journey-guidance"
       ],
       "implementation_paths": [
         "artifacts/escape-hatch/src/components/opportunity-decision-guide.tsx",
         "artifacts/escape-hatch/src/lib/opportunity-fit.ts",
         "artifacts/escape-hatch/src/App.tsx"
-      ]
+      ],
+      "avatar_guide": {
+        "copy_owner": "coach_prompt",
+        "next_action_owner": "next",
+        "surfaces": [
+          {
+            "path": "artifacts/escape-hatch/src/components/opportunity-decision-guide.tsx",
+            "marker": "decision-avatar",
+            "kind": "active_cockpit"
+          }
+        ],
+        "native_runtime_proof": "not_certified",
+        "voice_paths": [
+          "artifacts/escape-hatch/src/components/tutorial-voice-control.tsx",
+          "artifacts/escape-hatch/src/main.tsx",
+          "artifacts/escape-hatch/src/components/opportunity-decision-guide.tsx"
+        ]
+      }
     },
     {
       "id": "JOB_DESIRE",
@@ -1383,13 +1401,31 @@
       "avatar": true,
       "feature_ids": [
         "opportunity-tracking",
-        "cockpit-ui"
+        "cockpit-ui",
+        "journey-guidance"
       ],
       "implementation_paths": [
         "artifacts/escape-hatch/src/components/opportunity-decision-guide.tsx",
         "artifacts/escape-hatch/src/lib/opportunity-fit.ts",
         "artifacts/escape-hatch/src/App.tsx"
-      ]
+      ],
+      "avatar_guide": {
+        "copy_owner": "coach_prompt",
+        "next_action_owner": "next",
+        "surfaces": [
+          {
+            "path": "artifacts/escape-hatch/src/components/opportunity-decision-guide.tsx",
+            "marker": "decision-avatar",
+            "kind": "active_cockpit"
+          }
+        ],
+        "native_runtime_proof": "not_certified",
+        "voice_paths": [
+          "artifacts/escape-hatch/src/components/tutorial-voice-control.tsx",
+          "artifacts/escape-hatch/src/main.tsx",
+          "artifacts/escape-hatch/src/components/opportunity-decision-guide.tsx"
+        ]
+      }
     },
     {
       "id": "APPLICATION_DECISION",
@@ -1401,13 +1437,31 @@
       "avatar": true,
       "feature_ids": [
         "opportunity-tracking",
-        "cockpit-ui"
+        "cockpit-ui",
+        "journey-guidance"
       ],
       "implementation_paths": [
         "artifacts/escape-hatch/src/components/opportunity-decision-guide.tsx",
         "artifacts/escape-hatch/src/lib/opportunity-fit.ts",
         "artifacts/escape-hatch/src/App.tsx"
-      ]
+      ],
+      "avatar_guide": {
+        "copy_owner": "coach_prompt",
+        "next_action_owner": "next",
+        "surfaces": [
+          {
+            "path": "artifacts/escape-hatch/src/components/opportunity-decision-guide.tsx",
+            "marker": "decision-avatar",
+            "kind": "active_cockpit"
+          }
+        ],
+        "native_runtime_proof": "not_certified",
+        "voice_paths": [
+          "artifacts/escape-hatch/src/components/tutorial-voice-control.tsx",
+          "artifacts/escape-hatch/src/main.tsx",
+          "artifacts/escape-hatch/src/components/opportunity-decision-guide.tsx"
+        ]
+      }
     }
   ],
   "feature_ontology": "harness/contracts/feature-ontology.v1.json",
@@ -1489,6 +1543,14 @@
     "copy_authority": "public_canonical_scene_and_stop_text_only",
     "single_owner": "artifacts/escape-hatch/src/components/tutorial-voice-control.tsx",
     "root_owner": "artifacts/escape-hatch/src/main.tsx",
-    "runtime_proof": "not_certified"
+    "runtime_proof": "not_certified",
+    "animation": {
+      "owner": "artifacts/escape-hatch/src/components/tutorial-voice-control.tsx",
+      "stylesheet": "artifacts/escape-hatch/src/index.css",
+      "toggle": "shared_with_narration",
+      "motion": "scene_entry_once",
+      "reduced_motion": "disabled",
+      "runtime_proof": "not_certified"
+    }
   }
 }

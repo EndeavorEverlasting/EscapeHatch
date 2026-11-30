@@ -40,15 +40,17 @@ No completed application is inferred from a URL change, login success, field fil
 
 ### Weekly application evidence report (local, read-only)
 
-EscapeHatch can produce a Sunday–Saturday summary from a **validated private workspace backup** or a saved local-workspace snapshot. It uses the canonical application-event projector and reports independently verified employer receipts separately from applicant-confirmed submissions. Unconfirmed clicks and undated legacy statuses are never counted as weekly completions.
+EscapeHatch can produce a Sunday–Saturday summary directly from its **already owner-bound installed private workspace**, or from a validated private workspace backup. The installed mode never enrolls a new owner, mutates an application, or publishes private career data. It uses the canonical application-event projector and reports independently verified employer receipts separately from applicant-confirmed submissions. Unconfirmed clicks and undated legacy statuses are never counted as weekly completions.
 
 From your checkout, after exporting your own workspace and keeping it outside Git:
 
 ```shell
-npm --prefix artifacts/escape-hatch run application:weekly-report -- --input "/private/path/to/escapehatch-workspace.json" --previous-week --time-zone America/New_York
+npm --prefix artifacts/escape-hatch run application:weekly-report -- --installed --previous-week --time-zone America/New_York
 ```
 
-Use `--week-start YYYY-MM-DD` (Sunday) for a historical week, `--as-of-utc 2026-11-30T19:00:00Z` for reproducible cutoff, or `--format json` for local machine consumption. The report contains private job titles and employers: keep output in the applicant's private storage, not CI artifacts or repository commits. The input file is only read, never mutated. This entry point does **not** retrieve a live provider tracker, schedule host execution, apply for a job, or submit an unemployment certification. Automatic read-only source hydration and scheduled cockpit delivery remain separate product gates under [Issue #69](https://github.com/EndeavorEverlasting/EscapeHatch/issues/69).
+Alternatively, pass `--input "/private/path/to/escapehatch-workspace.json"` instead of `--installed` for a validated, read-only export. Installed mode reads the selected user's existing `%LOCALAPPDATA%\\EscapeHatch\\workspace.v1.json` (or explicit `ESCAPEHATCH_DATA_HOME`) only when the canonical owner binding exists, and rejects unbound or inconsistent workspaces without changing them. It does not prompt for account credentials or use an agent.
+
+Use `--week-start YYYY-MM-DD` (Sunday) for a historical week, `--as-of-utc 2026-11-30T19:00:00Z` for reproducible cutoff, or `--format json` for local machine consumption. The report contains private job titles and employers: keep output in the applicant's private storage, not CI artifacts or repository commits. Both sources are only read, never mutated. This entry point does **not** retrieve a live provider tracker, schedule host execution, apply for a job, or submit an unemployment certification. Automatic scheduled cockpit delivery and host-local unattended application preparation remain separate product gates under [Issue #69](https://github.com/EndeavorEverlasting/EscapeHatch/issues/69).
 
 
 ## Repository-wide scene law

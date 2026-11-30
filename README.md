@@ -42,7 +42,7 @@ No completed application is inferred from a URL change, login success, field fil
 
 EscapeHatch can produce a Sunday–Saturday summary directly from its **already owner-bound installed private workspace**, or from a validated private workspace backup. The installed mode never enrolls a new owner, mutates an application, or publishes private career data. It uses the canonical application-event projector and reports independently verified employer receipts separately from applicant-confirmed submissions. Unconfirmed clicks and undated legacy statuses are never counted as weekly completions.
 
-From your checkout, after exporting your own workspace and keeping it outside Git:
+From your existing checkout, with the installed applicant workspace already selected:
 
 ```shell
 npm --prefix artifacts/escape-hatch run application:weekly-report -- --installed --previous-week --time-zone America/New_York

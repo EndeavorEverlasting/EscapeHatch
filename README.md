@@ -38,6 +38,19 @@ The [Windows preview package workflow](.github/workflows/windows-preview-package
 
 No completed application is inferred from a URL change, login success, field fill call, document-picker interaction, or button click.
 
+### Weekly application evidence report (local, read-only)
+
+EscapeHatch can produce a Sunday–Saturday summary from a **validated private workspace backup** or a saved local-workspace snapshot. It uses the canonical application-event projector and reports independently verified employer receipts separately from applicant-confirmed submissions. Unconfirmed clicks and undated legacy statuses are never counted as weekly completions.
+
+From your checkout, after exporting your own workspace and keeping it outside Git:
+
+```shell
+npm --prefix artifacts/escape-hatch run application:weekly-report -- --input "/private/path/to/escapehatch-workspace.json" --previous-week --time-zone America/New_York
+```
+
+Use `--week-start YYYY-MM-DD` (Sunday) for a historical week, `--as-of-utc 2026-11-30T19:00:00Z` for reproducible cutoff, or `--format json` for local machine consumption. The report contains private job titles and employers: keep output in the applicant's private storage, not CI artifacts or repository commits. The input file is only read, never mutated. This entry point does **not** retrieve a live provider tracker, schedule host execution, apply for a job, or submit an unemployment certification. Automatic read-only source hydration and scheduled cockpit delivery remain separate product gates under [Issue #69](https://github.com/EndeavorEverlasting/EscapeHatch/issues/69).
+
+
 ## Repository-wide scene law
 
 The canonical mapping is [`contracts/application-journey-scenes.v1.json`](contracts/application-journey-scenes.v1.json). Its owning [execution design](docs/APPLICATION_ASSIST_AUTOPILOT_PLAN.md), [scene runbook](docs/agent/APPLICATION_JOURNEY_SCENE_SYSTEM_2026-10-25.md), and [P04 parent gate](https://github.com/EndeavorEverlasting/EscapeHatch/issues/69) apply to installer, application intake, prerequisites, authentication handoff, form preparation, interruption recovery, and final review.

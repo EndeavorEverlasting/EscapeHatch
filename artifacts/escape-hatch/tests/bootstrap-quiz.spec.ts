@@ -104,9 +104,9 @@ test('workspace contact defaults survive deferred private-store hydration on the
       body: JSON.stringify({ ok: true, preferences: fixture(), store: { exists: false, source: 'synthetic', preferenceStore: 'synthetic-private-store' } }) });
   });
   await page.goto('/profile');
-  await page.getByTestId('input-first-name').fill('Workspace');
-  await page.getByTestId('input-last-name').fill('Applicant');
-  await page.getByTestId('input-profile-email').fill('workspace@example.test');
+  await page.getByTestId('input-first_name').fill('Workspace');
+  await page.getByTestId('input-last_name').fill('Applicant');
+  await page.getByTestId('input-email').fill('workspace@example.test');
   await page.getByTestId('button-save-profile').click();
   release();
   const quiz = page.getByTestId('bootstrap-application-quiz');

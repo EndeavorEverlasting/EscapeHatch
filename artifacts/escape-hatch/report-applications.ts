@@ -2,7 +2,7 @@
 /** Read-only private workspace report. No network, ATS action, or certification. */
 import { readFileSync } from 'node:fs';
 import { parseSavedWorkspace } from './src/lib/workspace-bootstrap.ts';
-import { APPLICATIONS_KEY, parseApplicationsStorage } from './src/lib/storage.ts';
+import { APPLICATIONS_KEY, parseApplicationsStorage, parseWorkspaceExport } from './src/lib/storage.ts';
 import { projectApplicationEvents } from './src/lib/application-events.ts';
 import { buildWeeklyApplicationReport, formatWeeklyApplicationReport, previousCompleteWeekStart } from './src/lib/weekly-application-report.ts';
 
@@ -25,9 +25,10 @@ try {
   const options = args(process.argv.slice(2));
   // Intentional only-read input: no implicit discovery or access to another applicant's data.
   const input = JSON.parse(readFileSync(String(options['--input']), 'utf8')) as unknown;
-  const workspace = parseSavedWorkspace(input);
-  if (!workspace) throw new Error('WEEKLY_REPORT_INVALID_WORKSPACE');
-  const apps = parseApplicationsStorage(workspace.values[APPLICATIONS_KEY] ?? []);
+  const backup = parseWorkspaceExport(input);
+  const workspace = backup.ok ? null : parseSavedWorkspace(input);
+  if (!backup.ok && !workspace) throw new Error('WEEKLY_REPORT_INVALID_WORKSPACE');
+  const apps = backup.ok ? backup.workspace.applications : parseApplicationsStorage(workspace!.values[APPLICATIONS_KEY] ?? []);
   if (!apps) throw new Error('WEEKLY_REPORT_INVALID_APPLICATIONS');
   const asOfUtc = String(options['--as-of-utc'] || new Date().toISOString());
   const timeZone = String(options['--time-zone']);

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildWeeklyApplicationReport, formatWeeklyApplicationReport, previousCompleteWeekStart, type SubmissionProjection } from './weekly-application-report.ts';
 import type { Application } from './storage.ts';
+import { projectApplicationEvents } from './application-events';
+import { reconcileSubmissionReceipts } from './submission-reconciliation';
 
 const base = { company: 'Fixture Company', role: 'Technician', url: 'https://jobs.example.test/opening', status: 'applied',
   priority: 'normal', notes: '', nextAction: '', updatedAt: '2026-11-30T00:00:00Z' } as const;
@@ -61,4 +63,20 @@ test('order stable, duplicate identity fails, invalid week/timezone/future missi
   assert.throws(() => buildWeeklyApplicationReport([app('x', 'employer_confirmed', null)], project, options), /WITHOUT_DATE/);
   assert.equal(previousCompleteWeekStart('2026-11-30T19:00:00Z', options.timeZone), '2026-11-22');
   assert.equal(previousCompleteWeekStart('2026-11-29T04:59:59Z', options.timeZone), '2026-11-15');
+});
+
+test('real canonical event projection selects employer-received evidence without counting an unproven click', () => {
+  const pending = { ...base, id: 'fixture-confirmed', status: 'preparing' as const };
+  const receipt = { opportunityId: pending.id, sessionId: 'fixture-session', attemptId: 'fixture-attempt',
+    applicationOrigin: 'https://jobs.ashbyhq.com', applicationPath: '/fixture/job/application',
+    observedAt: '2026-11-24T10:00:00Z', source: 'same_session_page_confirmation' as const,
+    evidenceCode: 'APPLICATION_RECEIVED_AFTER_USER_SUBMIT' as const };
+  const application: Application = { ...pending, url: 'https://jobs.ashbyhq.com/fixture/job' };
+  const before = buildWeeklyApplicationReport([application], projectApplicationEvents, options);
+  assert.equal(before.entries.length, 0);
+  const [confirmed] = reconcileSubmissionReceipts([application], [receipt]);
+  const report = buildWeeklyApplicationReport([confirmed], projectApplicationEvents, options);
+  assert.equal(report.entries.length, 1);
+  assert.equal(report.entries[0].evidence, 'EMPLOYER_CONFIRMED');
+  assert.equal(report.counts.employerConfirmed, 1);
 });

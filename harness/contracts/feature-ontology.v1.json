@@ -1363,6 +1363,14 @@
           "role": "source"
         },
         {
+          "path": "artifacts/escape-hatch/installed-weekly-report.test.ts",
+          "role": "test"
+        },
+        {
+          "path": "artifacts/escape-hatch/installed-weekly-report.ts",
+          "role": "source"
+        },
+        {
           "path": "artifacts/escape-hatch/lever-attempt-receipts.ts",
           "role": "source"
         },
@@ -1372,6 +1380,10 @@
         },
         {
           "path": "artifacts/escape-hatch/managed-submission-observer.ts",
+          "role": "source"
+        },
+        {
+          "path": "artifacts/escape-hatch/report-applications.ts",
           "role": "source"
         },
         {
@@ -1404,6 +1416,14 @@
         },
         {
           "path": "artifacts/escape-hatch/src/lib/submission-reconciliation.ts",
+          "role": "source"
+        },
+        {
+          "path": "artifacts/escape-hatch/src/lib/weekly-application-report.test.ts",
+          "role": "test"
+        },
+        {
+          "path": "artifacts/escape-hatch/src/lib/weekly-application-report.ts",
           "role": "source"
         },
         {

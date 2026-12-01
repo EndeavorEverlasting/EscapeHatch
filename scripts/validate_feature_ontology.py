@@ -145,9 +145,20 @@ def validate(ontology, journey, tracked, read_text, exists):
 
     voice = journey.get("tutorial_voice")
     require(voice == {
-        "default_enabled": True, "storage_key": "escapehatch.tutorial-voice.v1",
+        "default_enabled": False, "storage_key": "escapehatch.tutorial-voice.v2",
         "copy_authority": "public_canonical_scene_and_stop_text_only",
         "single_owner": VOICE, "root_owner": VOICE_ROOT, "runtime_proof": "not_certified",
+        "voice_persona": {
+            "ontology_owner": "artifacts/escape-hatch/src/lib/voice-persona.ts",
+            "visual_reference": "artifacts/escape-hatch/public/escapehatch-mascot.webp",
+            "modes": ["sunny", "deadpan", "bouncy"],
+            "selection": "operator_auditions_installed_local_english_voice_and_persona",
+            "narration_gate": "v2_opt_in_plus_exact_pair_previewed_plus_selected_voice_available",
+            "legacy_policy": "v1_enabled_must_not_migrate_to_v2",
+            "missing_voice": "written_guidance_only_never_implicit_voice_fallback",
+            "data": "public_canonical_tutorial_copy_only",
+            "host_proof": "actual_audible_quality_requires_operator_device",
+        },
         "animation": {"owner": VOICE, "stylesheet": "artifacts/escape-hatch/src/index.css",
                       "toggle": "shared_with_narration", "motion": "scene_entry_once",
                       "reduced_motion": "disabled", "runtime_proof": "not_certified"},
@@ -156,15 +167,27 @@ def validate(ontology, journey, tracked, read_text, exists):
                       "effect": "cancel_speech_immediately_and_persist_off",
                       "undo": "turn_back_on_notice", "runtime_proof": "not_certified"},
     }, "tutorial voice policy, persistence or proof boundary drift")
+    persona_owner = voice["voice_persona"]["ontology_owner"]
+    require(owners.get(persona_owner) == "journey-guidance" and
+            "selectableLocalVoices" in read_text(persona_owner) and
+            "voicePreviewKey" in read_text(persona_owner) and
+            "tutorialSpeechAdmitted" in read_text(persona_owner),
+            "voice persona ontology or consent predicate disconnected")
     require(owners.get(VOICE) == "journey-guidance" and owners.get(VOICE_ROOT) == "cockpit-ui",
             "single voice controller or root is not mapped")
     voice_source = read_text(VOICE)
     require("application-journey-scenes.v1.json" in voice_source and
             "registry.tutorial_voice.storage_key" in voice_source and
-            "registry.tutorial_voice.default_enabled" in voice_source and
+            "tutorialSpeechAdmitted" in voice_source and "previewReady" in voice_source and
             "registry.scenes.find" in voice_source and "registry.supplemental_guides.find" in voice_source and
             "speechSynthesis" in voice_source and "TutorialVoiceProvider" in read_text(VOICE_ROOT),
             "voice controller must consume canonical guidance and one mounted provider")
+    require("button-tutorial-voice-preview" in voice_source and
+            "selectVoice" in voice_source and "selectPersona" in voice_source and
+            "sample.onstart" in voice_source and "persist(PREVIEWED_KEY, selectionKey)" in voice_source and
+            "tutorialSpeechAdmitted(true, voiceURI, personaId, previewed, voices)" in voice_source and
+            "registry.tutorial_voice.storage_key" in voice_source,
+            "tutorial voice audition, voice selection, or consent gate disconnected")
     require("button-tutorial-voice-quick-off" in voice_source and "key !== 'Escape'" in voice_source and
             "data-tutorial-voice-mute" in voice_source and "key === 'Escape'" in voice_source and
             "export function TutorialVoiceQuickOff" in voice_source and

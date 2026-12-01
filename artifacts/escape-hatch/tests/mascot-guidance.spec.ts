@@ -163,8 +163,14 @@ test('avatar walks independent opportunity decision scenes and persists the chos
 
 // Instrument only the browser speech API; this proves the application requests
 // narration, not audible output from the host speaker.
-async function stubTutorialSpeech(page: import('@playwright/test').Page, blockFirst = false) {
-  await page.addInitScript(block => {
+async function stubTutorialSpeech(page: import('@playwright/test').Page, blockFirst = false, consented = true) {
+  await page.addInitScript(({ block, consented }) => {
+    if (consented && localStorage.getItem('escapehatch.tutorial-voice.v2') === null) {
+      localStorage.setItem('escapehatch.tutorial-voice.v2', 'on');
+      localStorage.setItem('escapehatch.tutorial-voice.voice-uri.v2', 'synthetic-chick');
+      localStorage.setItem('escapehatch.tutorial-voice.persona.v2', 'sunny');
+      localStorage.setItem('escapehatch.tutorial-voice.previewed.v2', 'synthetic-chick::sunny');
+    }
     const evidence = { spoken: [] as string[], cancels: 0, attempts: 0 };
     Object.defineProperty(window, '__tutorialSpeech', { value: evidence });
     class Utterance {
@@ -175,7 +181,7 @@ async function stubTutorialSpeech(page: import('@playwright/test').Page, blockFi
     }
     Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: Utterance });
     Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
-      getVoices: () => [],
+      getVoices: () => [{ voiceURI: 'synthetic-chick', name: 'Friendly Chick', lang: 'en-US', localService: true }],
       speak: (utterance: Utterance) => {
         evidence.attempts++;
         if (block && evidence.attempts === 1) {
@@ -187,13 +193,56 @@ async function stubTutorialSpeech(page: import('@playwright/test').Page, blockFi
       },
       cancel: () => { evidence.cancels++; },
     } });
-  }, blockFirst);
+  }, { block: blockFirst, consented });
 }
 
 const voiceEvidence = (page: import('@playwright/test').Page) => page.evaluate(() =>
   (window as unknown as { __tutorialSpeech: { spoken: string[]; cancels: number; attempts: number } }).__tutorialSpeech);
 
-test('new workspaces speak tutorial automatically, preserve mute across navigation and reload', async ({ page }) => {
+test('legacy autoplay is ignored until user auditions an avatar-aligned voice', async ({ page }) => {
+  await stubTutorialSpeech(page, false, false);
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('escapehatch.tutorial-voice.v1', 'on'));
+  await page.reload();
+  const control = page.getByTestId('button-tutorial-voice');
+  await expect(control).toHaveAttribute('aria-pressed', 'false');
+  expect((await voiceEvidence(page)).spoken).toEqual([]);
+  await control.click();
+  await expect(control).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('tutorial-voice-notice')).toContainText('Select a local voice');
+
+  await page.getByLabel('Character voice').selectOption('synthetic-chick');
+  await page.getByLabel('Chick personality').selectOption('deadpan');
+  expect((await voiceEvidence(page)).spoken).toEqual([]);
+  await page.getByTestId('button-tutorial-voice-preview').click();
+  await expect.poll(async () => (await voiceEvidence(page)).spoken.at(-1)).toContain('paperwork has not won');
+  await expect(page.getByTestId('tutorial-voice-consent')).toContainText('Voice auditioned');
+  await control.click();
+  await expect(control).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await voiceEvidence(page)).spoken.at(-1)).toContain('Welcome to EscapeHatch');
+
+  await page.getByLabel('Chick personality').selectOption('bouncy');
+  await expect(control).toHaveAttribute('aria-pressed', 'false');
+  const beforeNavigate = (await voiceEvidence(page)).spoken.length;
+  await page.getByTestId('link-sidebar-profile').click();
+  expect((await voiceEvidence(page)).spoken.length).toBe(beforeNavigate);
+  await expect(page.getByTestId('button-birdsong-control')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('missing selected device voice never falls back to operating-system default', async ({ page }) => {
+  await stubTutorialSpeech(page, false, false);
+  await page.addInitScript(() => {
+    localStorage.setItem('escapehatch.tutorial-voice.v2', 'on');
+    localStorage.setItem('escapehatch.tutorial-voice.voice-uri.v2', 'disconnected-voice');
+    localStorage.setItem('escapehatch.tutorial-voice.persona.v2', 'sunny');
+    localStorage.setItem('escapehatch.tutorial-voice.previewed.v2', 'disconnected-voice::sunny');
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('tutorial-voice-status')).toContainText('Voice unavailable');
+  expect((await voiceEvidence(page)).spoken).toEqual([]);
+});
+
+test('explicitly consented workspaces narrate but preserve mute across navigation and reload', async ({ page }) => {
   await stubTutorialSpeech(page);
   await page.goto('/');
   const voice = page.getByTestId('button-tutorial-voice');

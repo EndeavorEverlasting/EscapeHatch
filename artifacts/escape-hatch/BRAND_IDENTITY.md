@@ -72,3 +72,15 @@ A second sound experience is `src/components/birdsong-control.tsx`, mounted by t
 - The pre-existing **Hear chirp** single-play tutorial affordance remains independently usable.
 
 The guide projects the current verified tracker suggestion as the first active application puzzle and preserves the explicit distinction between locally saved profile details and real employer-required fields. A named opportunity is not a completed form; final Submit, attestations, and protected decisions remain operator-only. Current live Windows runtime observation is required before claiming that the installed app or employer site has the updated assets or fields.
+
+## 2026-12-01: mascot-aligned narration and opt-in audition
+
+**Regression source:** `contracts/application-journey-scenes.v1.json` enabled tutorial voice by default. `tutorial-voice-control.tsx` silently selected the first matching local voice, whose character did not necessarily fit the cheerful hatchling. Old tests asserted autoplay.
+
+**Semantic separation:** mascot is the visual product identity; personality is an explicit style profile; voice is an installed, enumerated local English synthesizer; permission requires previewing the exact persona + voice pair before enabling narration. `src/lib/voice-persona.ts` owns the persona ontology/admission predicate; `src/components/tutorial-voice-control.tsx` remains the only speech engine. Scene text stays public and canonical.
+
+Three fictional audition styles: **Sunny Chick** (warm), **Deadpan Duckling** (dry humor), and **Pocket Comedian** (bouncy). They must not imitate identifiable real people, speak private applicant data, imply employer authority, or authorize final submission. Samples are static public copy.
+
+**Fail-closed behavior:** new installations are silent, legacy `escapehatch.tutorial-voice.v1=on` never carries into `v2`, and an unavailable voice never causes an implicit platform fallback. Changing either selection immediately cancels speech, invalidates consent, and requires another audition. Mute, Escape, pagehide, written guidance, and separately opted-in chirps remain intact.
+
+**Proof matrix:** `npm run test:unit` checks voice filtering, bounded personas, consent admission. `npm run test:browser` checks legacy settings, audition, invalidation, and no fallback. A speech API spy proves requested parameters, not an audible match on the operator's actual speakers. Actual timbre requires operator audition on the installed host.

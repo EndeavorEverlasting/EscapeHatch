@@ -1538,10 +1538,21 @@
     }
   ],
   "tutorial_voice": {
-    "default_enabled": true,
-    "storage_key": "escapehatch.tutorial-voice.v1",
+    "default_enabled": false,
+    "storage_key": "escapehatch.tutorial-voice.v2",
     "copy_authority": "public_canonical_scene_and_stop_text_only",
     "single_owner": "artifacts/escape-hatch/src/components/tutorial-voice-control.tsx",
+    "voice_persona": {
+      "ontology_owner": "artifacts/escape-hatch/src/lib/voice-persona.ts",
+      "visual_reference": "artifacts/escape-hatch/public/escapehatch-mascot.webp",
+      "modes": ["sunny", "deadpan", "bouncy"],
+      "selection": "operator_auditions_installed_local_english_voice_and_persona",
+      "narration_gate": "v2_opt_in_plus_exact_pair_previewed_plus_selected_voice_available",
+      "legacy_policy": "v1_enabled_must_not_migrate_to_v2",
+      "missing_voice": "written_guidance_only_never_implicit_voice_fallback",
+      "data": "public_canonical_tutorial_copy_only",
+      "host_proof": "actual_audible_quality_requires_operator_device"
+    },
     "root_owner": "artifacts/escape-hatch/src/main.tsx",
     "runtime_proof": "not_certified",
     "animation": {

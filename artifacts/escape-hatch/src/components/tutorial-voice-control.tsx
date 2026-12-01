@@ -57,7 +57,12 @@ function narrationFor(target?: Target): PublicGuidance {
 }
 
 function readEnabled(): boolean {
-  return readStored(TUTORIAL_VOICE_KEY) === 'on';
+  try {
+    const saved = localStorage.getItem(TUTORIAL_VOICE_KEY);
+    return saved === null ? registry.tutorial_voice.default_enabled : saved === 'on';
+  } catch {
+    return registry.tutorial_voice.default_enabled;
+  }
 }
 
 type VoiceStatus = 'ready' | 'speaking' | 'waiting' | 'unavailable' | 'off';

@@ -1585,6 +1585,14 @@
           "role": "source"
         },
         {
+          "path": "artifacts/escape-hatch/src/lib/voice-persona.ts",
+          "role": "source"
+        },
+        {
+          "path": "artifacts/escape-hatch/src/lib/voice-persona.test.ts",
+          "role": "test"
+        },
+        {
           "path": "artifacts/escape-hatch/src/lib/mascot-guidance.test.ts",
           "role": "test"
         },

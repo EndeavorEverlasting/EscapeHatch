@@ -135,10 +135,10 @@ class FeatureOntologyTests(unittest.TestCase):
             self.check(journey=candidate)
 
     def test_voice_audition_policy_cannot_drift(self):
-        candidate = json.loads(json.dumps(self.journey))
+        candidate = deepcopy(self.journey)
         candidate["tutorial_voice"]["voice_persona"]["narration_gate"] = "automatic_play"
         with self.assertRaisesRegex(OntologyError, "voice policy"):
-            self.validate(journey=candidate)
+            self.check(journey=candidate)
 
     def test_voice_default_cannot_drift(self):
         candidate = deepcopy(self.journey)

@@ -236,6 +236,59 @@ test('muting before browser activation never triggers the deferred tutorial', as
   expect((await voiceEvidence(page)).attempts).toBe(1);
 });
 
+test('quick mute stays reachable while scrolled, silences at once, persists, and can be undone', async ({ page }) => {
+  await stubTutorialSpeech(page);
+  await page.goto('/');
+  const quick = page.getByTestId('button-tutorial-voice-quick-off');
+  await expect.poll(async () => (await voiceEvidence(page)).spoken.length).toBe(1);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(quick).toBeInViewport();
+  await expect(quick).toHaveAccessibleName('Mute and turn off the spoken tutorial');
+  const before = await voiceEvidence(page);
+  await quick.click();
+  await expect.poll(async () => (await voiceEvidence(page)).cancels).toBeGreaterThan(before.cancels);
+  await expect(quick).toHaveCount(0);
+  await expect(page.getByTestId('tutorial-voice-notice')).toContainText('Tutorial voice is off');
+  await expect(page.getByTestId('button-tutorial-voice')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('link-sidebar-applications').click();
+  await expect.poll(async () => (await voiceEvidence(page)).spoken.length).toBe(before.spoken.length);
+  await page.reload();
+  await expect(page.getByTestId('button-tutorial-voice')).toHaveAccessibleName('Turn tutorial voice on');
+  await expect(quick).toHaveCount(0);
+  expect((await voiceEvidence(page)).spoken).toEqual([]);
+  await page.getByTestId('button-tutorial-voice').click();
+  await expect(quick).toBeVisible();
+  await expect.poll(async () => (await voiceEvidence(page)).spoken.length).toBe(1);
+  await quick.click();
+  await page.getByTestId('button-tutorial-voice-undo').click();
+  await expect(page.getByTestId('button-tutorial-voice')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('tutorial-voice-notice')).not.toContainText('Tutorial voice is off');
+});
+
+test('Escape silences a speaking tutorial and keeps it off after reload', async ({ page }) => {
+  await stubTutorialSpeech(page);
+  await page.goto('/');
+  await expect.poll(async () => (await voiceEvidence(page)).spoken.length).toBe(1);
+  const before = await voiceEvidence(page);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await voiceEvidence(page)).cancels).toBeGreaterThan(before.cancels);
+  await expect(page.getByTestId('button-tutorial-voice')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('tutorial-voice-notice')).toContainText('Tutorial voice is off');
+  await page.reload();
+  await expect(page.getByTestId('button-tutorial-voice')).toHaveAccessibleName('Turn tutorial voice on');
+  expect((await voiceEvidence(page)).spoken).toEqual([]);
+});
+
+test('Escape while the browser is holding the tutorial never starts speech', async ({ page }) => {
+  await stubTutorialSpeech(page, true);
+  await page.goto('/');
+  await expect(page.getByTestId('tutorial-voice-status')).toContainText('next interaction');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('button-tutorial-voice')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('mascot-chirp-message').click();
+  expect((await voiceEvidence(page)).spoken).toEqual([]);
+  expect((await voiceEvidence(page)).attempts).toBe(1);
+});
 
 test('each canonical scene preview resolves public avatar narration from the scene registry', async ({ page }) => {
   test.setTimeout(90_000);

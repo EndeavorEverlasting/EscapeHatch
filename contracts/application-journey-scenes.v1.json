@@ -1551,6 +1551,14 @@
       "motion": "scene_entry_once",
       "reduced_motion": "disabled",
       "runtime_proof": "not_certified"
+    },
+    "quick_off": {
+      "owner": "artifacts/escape-hatch/src/components/tutorial-voice-control.tsx",
+      "control": "fixed_always_visible_mute_button",
+      "keyboard": "escape_while_speaking_or_waiting",
+      "effect": "cancel_speech_immediately_and_persist_off",
+      "undo": "turn_back_on_notice",
+      "runtime_proof": "not_certified"
     }
   }
 }

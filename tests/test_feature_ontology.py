@@ -155,6 +155,21 @@ class FeatureOntologyTests(unittest.TestCase):
         with self.assertRaisesRegex(OntologyError, "outside linked features"):
             self.check(journey=candidate)
 
+    def test_voice_quick_off_contract_cannot_be_removed(self):
+        candidate = deepcopy(self.journey)
+        del candidate["tutorial_voice"]["quick_off"]
+        with self.assertRaisesRegex(OntologyError, "voice policy"):
+            self.check(journey=candidate)
+
+    def test_voice_source_must_keep_always_visible_mute_and_safe_escape(self):
+        voice = self.journey["tutorial_voice"]["single_owner"]
+        for needle in ("button-tutorial-voice-quick-off", "data-tutorial-voice-mute", "fixed bottom-4 right-4"):
+            def reader(path, needle=needle):
+                body = (ROOT / path).read_text(encoding="utf-8")
+                return body.replace(needle, "removed") if path == voice else body
+            with self.assertRaisesRegex(OntologyError, "mute control"):
+                self.check(reader=reader)
+
     def test_animation_toggle_binding_cannot_drift(self):
         candidate = deepcopy(self.journey)
         candidate['tutorial_voice']['animation']['toggle'] = 'independent'

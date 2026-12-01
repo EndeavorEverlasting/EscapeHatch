@@ -151,6 +151,10 @@ def validate(ontology, journey, tracked, read_text, exists):
         "animation": {"owner": VOICE, "stylesheet": "artifacts/escape-hatch/src/index.css",
                       "toggle": "shared_with_narration", "motion": "scene_entry_once",
                       "reduced_motion": "disabled", "runtime_proof": "not_certified"},
+        "quick_off": {"owner": VOICE, "control": "fixed_always_visible_mute_button",
+                      "keyboard": "escape_while_speaking_or_waiting",
+                      "effect": "cancel_speech_immediately_and_persist_off",
+                      "undo": "turn_back_on_notice", "runtime_proof": "not_certified"},
     }, "tutorial voice policy, persistence or proof boundary drift")
     require(owners.get(VOICE) == "journey-guidance" and owners.get(VOICE_ROOT) == "cockpit-ui",
             "single voice controller or root is not mapped")
@@ -161,6 +165,10 @@ def validate(ontology, journey, tracked, read_text, exists):
             "registry.scenes.find" in voice_source and "registry.supplemental_guides.find" in voice_source and
             "speechSynthesis" in voice_source and "TutorialVoiceProvider" in read_text(VOICE_ROOT),
             "voice controller must consume canonical guidance and one mounted provider")
+    require("button-tutorial-voice-quick-off" in voice_source and "key !== 'Escape'" in voice_source and
+            "data-tutorial-voice-mute" in voice_source and "key === 'Escape'" in voice_source and
+            "fixed bottom-4 right-4" in voice_source,
+            "spoken tutorial must keep an always-visible mute control and a safe Escape silence path")
 
     css = read_text(voice["animation"]["stylesheet"])
     require("key={sceneKey}" in voice_source and "data-tutorial-enabled={enabled}" in voice_source and

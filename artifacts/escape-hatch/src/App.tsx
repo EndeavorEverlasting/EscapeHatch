@@ -93,7 +93,7 @@ import { JourneyAtlas } from '@/components/journey-atlas';
 import { containerAssistLabel, containerMaterialsHelp, journeyOpportunityHref } from '@/lib/journey-wayfinding';
 import { WorkspaceJourneyGuide } from '@/components/workspace-journey-guide';
 import { BirdsongControl } from '@/components/birdsong-control';
-import { TutorialVoiceControl } from '@/components/tutorial-voice-control';
+import { TutorialVoiceControl, TutorialVoiceQuickOff } from '@/components/tutorial-voice-control';
 import { refreshBoundTrackerOnStartup, type TrackerStatusEnvelope } from '@/lib/tracker-refresh-client';
 import { stageManagedLaunchIntent } from '@/lib/managed-launch-intent';
 import { SourcesPage, SourcePackageSummary } from '@/components/sources-page';
@@ -538,7 +538,10 @@ function AppShell({ children, profile }: { children: ReactNode; profile: Profile
           <img src="/escapehatch-mascot.webp" alt="" aria-hidden="true" width={32} height={32} decoding="async" className="h-8 w-8 shrink-0 object-contain" data-testid="image-mobile-mascot" />
           <span className="font-display text-xl">EscapeHatch</span>
         </Link>
-        <button type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation" data-testid="button-toggle-nav" className="rounded-lg p-2 hover:bg-secondary"><Menu size={21} /></button>
+        <div className="flex items-center gap-1">
+          <TutorialVoiceQuickOff compact />
+          <button type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation" data-testid="button-toggle-nav" className="rounded-lg p-2 hover:bg-secondary"><Menu size={21} /></button>
+        </div>
       </header>
       {menuOpen && <div className="fixed inset-x-0 top-16 z-30 border-b border-border bg-card p-3 shadow-md lg:hidden">{nav.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMenuOpen(false)} data-testid={`link-mobile-${label.toLowerCase().replaceAll(' ', '-')}`} className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-bold ${location === href ? 'bg-secondary text-primary' : 'text-muted-foreground'}`}><Icon size={17} />{label}</Link>)}</div>}
       <aside className="fixed inset-y-0 left-0 hidden w-[244px] flex-col border-r border-border bg-card/55 px-5 py-6 lg:flex">
@@ -553,6 +556,7 @@ function AppShell({ children, profile }: { children: ReactNode; profile: Profile
             return <Link key={href} href={href} data-testid={`link-sidebar-${label.toLowerCase().replaceAll(' ', '-')}`} className={`group flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-bold transition ${active ? 'bg-secondary text-primary' : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground'}`}><Icon size={17} className={active ? 'text-primary' : ''} />{label}{active && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" />}</Link>;
           })}
         </nav>
+        <TutorialVoiceQuickOff />
         <div className="mt-auto rounded-xl border border-border bg-background p-4">
           <div className="flex items-center gap-2"><ShieldCheck size={16} className="text-primary" /><span className="text-xs font-bold">Local by default</span></div>
           <p className="mt-2 text-xs leading-5 text-muted-foreground">Your workspace stays private on this computer. You choose what leaves it.</p>

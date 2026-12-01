@@ -58,6 +58,9 @@ type VoiceContextValue = {
   sceneKey: string;
   toggle: () => void;
   publish: (key: string, target: Target | null, priority: number) => void;
+  silence: (announce: boolean) => void;
+  turnOn: () => void;
+  notice: string;
 };
 const VoiceContext = createContext<VoiceContextValue | null>(null);
 
@@ -78,6 +81,7 @@ export function useTutorialGuidance(target: Target | null, priority: number) {
 export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
   const [enabled, setEnabled] = useState(readEnabled);
   const [status, setStatus] = useState<VoiceStatus>('ready');
+  const [notice, setNotice] = useState('');
   const [targets, setTargets] = useState<Record<string, RegisteredTarget>>({});
   const publish = useCallback((key: string, target: Target | null, priority: number) => {
     setTargets(current => {
@@ -136,7 +140,8 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
     function retry(event: Event) {
       if (!active || began || retried || !event.isTrusted) return;
       // Never start speech when the user is trying to mute it.
-      if (event.target instanceof Element && event.target.closest('[data-testid="button-tutorial-voice"]')) return;
+      if (event instanceof KeyboardEvent && event.key === 'Escape') return;
+      if (event.target instanceof Element && event.target.closest('[data-testid="button-tutorial-voice"], [data-tutorial-voice-mute]')) return;
       retried = true;
       current = undefined;
       synth.cancel();
@@ -165,15 +170,83 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', sync);
   }, []);
 
-  function toggle() {
-    const next = !enabled;
-    if (!next) window.speechSynthesis?.cancel();
-    try { localStorage.setItem(TUTORIAL_VOICE_KEY, next ? 'on' : 'off'); }
+  /** Stop speaking now and keep the voice off. Cancel runs synchronously, before any re-render. */
+  const silence = useCallback((announce: boolean) => {
+    try { window.speechSynthesis?.cancel(); } catch { /* Nothing is speaking if the engine is unavailable. */ }
+    try { localStorage.setItem(TUTORIAL_VOICE_KEY, 'off'); }
     catch { /* A blocked storage backend still permits a session mute. */ }
-    setEnabled(next);
+    setEnabled(false);
+    setNotice(announce ? 'Tutorial voice is off. Written guidance is still available.' : '');
+  }, []);
+
+  const turnOn = useCallback(() => {
+    try { localStorage.setItem(TUTORIAL_VOICE_KEY, 'on'); }
+    catch { /* A blocked storage backend still permits a session choice. */ }
+    setNotice('');
+    setEnabled(true);
+  }, []);
+
+  function toggle() {
+    if (enabled) silence(false); else turnOn();
   }
 
-  return <VoiceContext.Provider value={{ enabled, status, label, sceneKey, toggle, publish }}>{children}</VoiceContext.Provider>;
+  // Escape silences the voice only while it is speaking or waiting to speak, so it never
+  // changes what Escape does for dialogs and menus at any other time. It does not
+  // preventDefault, so an open dialog still closes.
+  useEffect(() => {
+    if (!enabled) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.repeat || !event.isTrusted) return;
+      const synth = window.speechSynthesis;
+      if (status === 'speaking' || status === 'waiting' || synth?.speaking || synth?.pending) silence(true);
+    }
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [enabled, status, silence]);
+
+  // Leaving or reloading the page must not leave a voice talking behind it.
+  useEffect(() => {
+    const stop = () => { try { window.speechSynthesis?.cancel(); } catch { /* No engine to stop. */ } };
+    window.addEventListener('pagehide', stop);
+    return () => window.removeEventListener('pagehide', stop);
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 10_000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  return <VoiceContext.Provider value={{ enabled, status, label, sceneKey, toggle, publish, silence, turnOn, notice }}>{children}</VoiceContext.Provider>;
+}
+
+/**
+ * The always-reachable off switch. It is mounted in the shell chrome (sticky mobile header, fixed
+ * desktop sidebar, recovery screen) so it is visible at every scroll position and never floats over
+ * page content or the product's own controls. After muting, the same slot offers an undo.
+ */
+export function TutorialVoiceQuickOff({ compact = false }: { compact?: boolean }) {
+  const voice = useContext(VoiceContext);
+  if (!voice) return null;
+  const { enabled, status, silence, turnOn, notice } = voice;
+  const suffix = compact ? '-mobile' : '';
+  const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary';
+  return <div data-testid={`tutorial-voice-quick${suffix}`} className={compact ? 'flex items-center' : 'mt-4 px-1'}>
+    {enabled && status !== 'unavailable' && <button type="button" data-tutorial-voice-mute onClick={() => silence(true)}
+      aria-label="Mute and turn off the spoken tutorial" title="Turn off the spoken tutorial. Press Escape while it is speaking."
+      data-testid={`button-tutorial-voice-quick-off${suffix}`}
+      className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-xs font-bold text-foreground hover:bg-secondary ${focus}`}>
+      <VolumeX size={16} aria-hidden="true" />
+      {compact ? 'Mute' : 'Mute voice'}
+    </button>}
+    {!enabled && notice && <button type="button" data-tutorial-voice-mute onClick={turnOn}
+      aria-label="Tutorial voice is off. Turn it back on." data-testid={`button-tutorial-voice-undo${suffix}`}
+      className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-secondary px-3 py-2 text-xs font-bold text-foreground ${focus}`}>
+      <Volume2 size={16} aria-hidden="true" />
+      {compact ? 'Voice off · Undo' : 'Voice off · Turn back on'}
+    </button>}
+    <span role="status" aria-live="polite" data-testid={`tutorial-voice-notice${suffix}`} className="sr-only">{notice}</span>
+  </div>;
 }
 
 /** One visible mute control in each mounted host surface; the provider owns speech. */

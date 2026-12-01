@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -45,14 +46,52 @@ def unique_strings(values, label):
     require(len(set(values)) == len(values), f"duplicate {label}")
     return set(values)
 
-def load_json(path):
+def parse_json(raw):
     def strict_object(pairs):
         result = {}
         for key, value in pairs:
             require(key not in result, f"duplicate JSON key: {key}")
             result[key] = value
         return result
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=strict_object)
+    return json.loads(raw, object_pairs_hook=strict_object)
+
+def load_json(path):
+    return parse_json(path.read_text(encoding="utf-8"))
+
+def tree_snapshot(root: Path, tree_sha: str):
+    """Read the *actual prospective merge tree*, without changing the index or worktree."""
+    require(re.fullmatch(r"[0-9a-f]{40,64}", tree_sha) is not None, "tree must be an exact Git object SHA")
+    require((root / ".git").exists(), "Git checkout required for tree validation")
+    git = ["git", "-C", str(root)]
+    require(subprocess.check_output(git + ["cat-file", "-t", tree_sha]).strip() == b"tree",
+            "tree SHA is not a Git tree object")
+    raw = subprocess.check_output(git + ["ls-tree", "-r", "-z", "--full-tree", tree_sha])
+    require(raw.endswith(b"\0") and bool(raw[:-1]), "empty or malformed Git tree listing")
+    entries = {}
+    for record in raw[:-1].split(b"\0"):
+        metadata, sep, raw_path = record.partition(b"\t")
+        require(bool(sep) and bool(raw_path), "malformed Git tree entry")
+        parts = metadata.decode("ascii", errors="strict").split(" ")
+        require(len(parts) == 3 and parts[1] == "blob" and
+                re.fullmatch(r"[0-9a-f]{40,64}", parts[2]) is not None,
+                "non-file or invalid Git tree entry")
+        path = literal(raw_path.decode("utf-8", errors="strict"))
+        require(path not in entries, "duplicate Git tree path: " + path)
+        entries[path] = parts[2]
+    return entries
+
+def validate_tree(root: Path, tree_sha: str):
+    """Fail closed on unmapped paths in a prospective integration result."""
+    entries = tree_snapshot(root, tree_sha)
+    git = ["git", "-C", str(root)]
+
+    @lru_cache(maxsize=96)
+    def tree_text(path):
+        require(path in entries, "missing Git tree file: " + path)
+        return subprocess.check_output(git + ["cat-file", "blob", entries[path]]).decode("utf-8", errors="strict")
+
+    return validate(parse_json(tree_text(MAP)), parse_json(tree_text(SCENES)),
+                    set(entries), tree_text, lambda p: p in entries)
 
 def inventory(root, inventory_file=None):
     # Hooks pass exact Git index/tree inventories for their isolated snapshots.
@@ -109,6 +148,9 @@ def validate(ontology, journey, tracked, read_text, exists):
         "default_enabled": True, "storage_key": "escapehatch.tutorial-voice.v1",
         "copy_authority": "public_canonical_scene_and_stop_text_only",
         "single_owner": VOICE, "root_owner": VOICE_ROOT, "runtime_proof": "not_certified",
+        "animation": {"owner": VOICE, "stylesheet": "artifacts/escape-hatch/src/index.css",
+                      "toggle": "shared_with_narration", "motion": "scene_entry_once",
+                      "reduced_motion": "disabled", "runtime_proof": "not_certified"},
     }, "tutorial voice policy, persistence or proof boundary drift")
     require(owners.get(VOICE) == "journey-guidance" and owners.get(VOICE_ROOT) == "cockpit-ui",
             "single voice controller or root is not mapped")
@@ -119,6 +161,13 @@ def validate(ontology, journey, tracked, read_text, exists):
             "registry.scenes.find" in voice_source and "registry.supplemental_guides.find" in voice_source and
             "speechSynthesis" in voice_source and "TutorialVoiceProvider" in read_text(VOICE_ROOT),
             "voice controller must consume canonical guidance and one mounted provider")
+
+    css = read_text(voice["animation"]["stylesheet"])
+    require("key={sceneKey}" in voice_source and "data-tutorial-enabled={enabled}" in voice_source and
+            "tutorial-scene-avatar" in voice_source and "registry.opportunity_decision_scenes.find" in voice_source and
+            '.tutorial-scene-avatar[data-tutorial-enabled="true"]' in css and
+            "tutorial-scene-enter" in css and "prefers-reduced-motion: reduce" in css,
+            "tutorial animation or decision narration is disconnected")
 
     def check_links(row, label):
         ids = unique_strings(row.get("feature_ids"), f"feature links for {label}")
@@ -178,6 +227,10 @@ def validate(ontology, journey, tracked, read_text, exists):
                 "decision implementation outside linked features: " + label)
         require(decision.get("avatar") is True and isinstance(decision.get("coach_prompt"), str)
                 and bool(decision["coach_prompt"].strip()), "missing decision avatar coaching: " + label)
+        check_links(decision, label)
+        require(decision["avatar_guide"]["copy_owner"] == "coach_prompt" and
+                decision["avatar_guide"]["next_action_owner"] == "next",
+                "decision guidance semantics drift: " + label)
     stops = journey.get("guide_stops")
     require(isinstance(stops, list) and bool(stops), "missing workspace guide stops")
     unique_strings([s.get("id") for s in stops], "guide stop IDs")
@@ -198,6 +251,11 @@ def validate(ontology, journey, tracked, read_text, exists):
         require(row["avatar_guide"]["copy_owner"] == "detail" and
                 row["avatar_guide"]["next_action_owner"] == "action" and row.get("detail") and row.get("action"),
                 f"supplemental guide must use canonical detail/action: {row['id']}")
+    # Compare actual cockpit route declarations against the canonical journey.
+    app = read_text("artifacts/escape-hatch/src/App.tsx")
+    routes = set(re.findall(r'<Route path="([^"]+)"', app))
+    declared_routes = {row["wayfinding"]["route"] for row in scenes} | {row["route"] for row in stops}
+    require(bool(routes) and routes == declared_routes, "public route coverage drift")
     return {"tracked": len(tracked), "mapped": len(owners), "unmapped": 0,
             "stale": 0, "features": len(feature_ids), "scenes": len(scene_ids), "decision_scenes": len(decisions), "guide_stops": len(stops), "supplemental_guides": len(supplemental_ids)}
 
@@ -205,13 +263,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--inventory", type=Path, help="exact NUL-delimited Git index/tree inventory for snapshot hooks")
+    parser.add_argument("--tree", help="exact Git TREE SHA for prospective merge admission; checks all tree blobs and their own ontology")
     args = parser.parse_args()
     root = args.root.resolve()
     try:
-        tracked = inventory(root, args.inventory)
-        result = validate(load_json(root / MAP), load_json(root / SCENES), tracked,
-                          lambda p: (root / p).read_text(encoding="utf-8"),
-                          lambda p: (root / p).is_file())
+        require(not (args.tree and args.inventory), "--tree and --inventory are mutually exclusive")
+        if args.tree:
+            result = validate_tree(root, args.tree)
+        else:
+            tracked = inventory(root, args.inventory)
+            result = validate(load_json(root / MAP), load_json(root / SCENES), tracked,
+                              lambda p: (root / p).read_text(encoding="utf-8"),
+                              lambda p: (root / p).is_file())
     except (OntologyError, OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as exc:
         print(f"FEATURE_ONTOLOGY: FAIL: {exc}", file=sys.stderr)
         return 1

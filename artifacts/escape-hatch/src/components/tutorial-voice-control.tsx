@@ -140,6 +140,7 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
     if (!selectedVoice || !previewReady) {
       synth.cancel(); setStatus('unavailable'); return;
     }
+    const voiceForSpeech = selectedVoice;
     if (!narration) { setStatus('ready'); return; }
     let active = true;
     let current: SpeechSynthesisUtterance | undefined;
@@ -152,8 +153,8 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
       began = false;
       const utterance = new SpeechSynthesisUtterance(narration);
       current = utterance;
-      utterance.lang = selectedVoice.lang;
-      utterance.voice = selectedVoice;
+      utterance.lang = voiceForSpeech.lang;
+      utterance.voice = voiceForSpeech;
       utterance.rate = persona.rate;
       utterance.pitch = persona.pitch;
       utterance.onstart = () => {

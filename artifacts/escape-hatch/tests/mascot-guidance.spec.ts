@@ -265,6 +265,26 @@ test('quick mute stays reachable while scrolled, silences at once, persists, and
   await expect(page.getByTestId('tutorial-voice-notice')).not.toContainText('Tutorial voice is off');
 });
 
+test('mobile header keeps the mute control reachable at every scroll position and never covers page controls', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubTutorialSpeech(page);
+  await page.goto('/');
+  const quick = page.getByTestId('button-tutorial-voice-quick-off-mobile');
+  await expect.poll(async () => (await voiceEvidence(page)).spoken.length).toBe(1);
+  await expect(page.getByTestId('button-tutorial-voice-quick-off')).toBeHidden();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(quick).toBeInViewport();
+  // The control sits in the sticky header, so it must not overlap the lower viewport edge where page actions live.
+  const box = await quick.boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(64);
+  const before = await voiceEvidence(page);
+  await quick.click();
+  await expect.poll(async () => (await voiceEvidence(page)).cancels).toBeGreaterThan(before.cancels);
+  await expect(page.getByTestId('button-tutorial-voice-undo-mobile')).toBeVisible();
+  await page.getByTestId('button-tutorial-voice-undo-mobile').click();
+  await expect(quick).toBeVisible();
+});
+
 test('Escape silences a speaking tutorial and keeps it off after reload', async ({ page }) => {
   await stubTutorialSpeech(page);
   await page.goto('/');

@@ -163,10 +163,18 @@ class FeatureOntologyTests(unittest.TestCase):
 
     def test_voice_source_must_keep_always_visible_mute_and_safe_escape(self):
         voice = self.journey["tutorial_voice"]["single_owner"]
-        for needle in ("button-tutorial-voice-quick-off", "data-tutorial-voice-mute", "fixed bottom-4 right-4"):
+        for needle in ("button-tutorial-voice-quick-off", "data-tutorial-voice-mute", "export function TutorialVoiceQuickOff"):
             def reader(path, needle=needle):
                 body = (ROOT / path).read_text(encoding="utf-8")
                 return body.replace(needle, "removed") if path == voice else body
+            with self.assertRaisesRegex(OntologyError, "mute control"):
+                self.check(reader=reader)
+
+    def test_mute_control_must_stay_mounted_in_shell_and_recovery_screen(self):
+        for mounted in ("artifacts/escape-hatch/src/App.tsx", "artifacts/escape-hatch/src/components/workspace-startup.tsx"):
+            def reader(path, mounted=mounted):
+                body = (ROOT / path).read_text(encoding="utf-8")
+                return body.replace("<TutorialVoiceQuickOff", "<Removed") if path == mounted else body
             with self.assertRaisesRegex(OntologyError, "mute control"):
                 self.check(reader=reader)
 

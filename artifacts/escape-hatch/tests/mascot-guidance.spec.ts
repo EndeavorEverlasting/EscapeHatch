@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import registry from '../../../contracts/application-journey-scenes.v1.json' with { type: 'json' };
-import { VOICE_PERSONAS, VOICE_PROFILE_CATEGORIES } from '../src/lib/voice-persona';
+import { VOICE_PERSONAS, VOICE_PROFILE_CATEGORIES, voicePreviewKey } from '../src/lib/voice-persona';
 
 test('mascot gives one truthful missing-profile prompt and a keyboard-safe tutorial overlay', async ({ page }) => {
   await page.goto('/');
@@ -165,12 +165,12 @@ test('avatar walks independent opportunity decision scenes and persists the chos
 // Instrument only the browser speech API; this proves the application requests
 // narration, not audible output from the host speaker.
 async function stubTutorialSpeech(page: import('@playwright/test').Page, blockFirst = false, consented = true, finishSample = true) {
-  await page.addInitScript(({ block, consented, samples, finishSample }) => {
+  await page.addInitScript(({ block, consented, samples, finishSample, consentedKey }) => {
     if (consented && localStorage.getItem('escapehatch.tutorial-voice.v2') === null) {
       localStorage.setItem('escapehatch.tutorial-voice.v2', 'on');
       localStorage.setItem('escapehatch.tutorial-voice.voice-uri.v2', 'synthetic-chick');
       localStorage.setItem('escapehatch.tutorial-voice.persona.v2', 'sunny');
-      localStorage.setItem('escapehatch.tutorial-voice.previewed.v2', 'synthetic-chick::sunny');
+      localStorage.setItem('escapehatch.tutorial-voice.previewed.v2', consentedKey);
     }
     const evidence = { spoken: [] as string[], cancels: 0, attempts: 0 };
     Object.defineProperty(window, '__tutorialSpeech', { value: evidence });
@@ -195,11 +195,30 @@ async function stubTutorialSpeech(page: import('@playwright/test').Page, blockFi
       },
       cancel: () => { evidence.cancels++; },
     } });
-  }, { block: blockFirst, consented, finishSample, samples: VOICE_PERSONAS.map(persona => persona.sample) });
+  }, { block: blockFirst, consented, finishSample, samples: VOICE_PERSONAS.map(persona => persona.sample), consentedKey: voicePreviewKey('synthetic-chick', 'sunny') });
 }
 
 const voiceEvidence = (page: import('@playwright/test').Page) => page.evaluate(() =>
   (window as unknown as { __tutorialSpeech: { spoken: string[]; cancels: number; attempts: number } }).__tutorialSpeech);
+
+test('old audition fingerprints never reactivate narration after profile sound changes', async ({ page }) => {
+  await stubTutorialSpeech(page, false, false);
+  await page.addInitScript(() => {
+    localStorage.setItem('escapehatch.tutorial-voice.v2', 'on');
+    localStorage.setItem('escapehatch.tutorial-voice.voice-uri.v2', 'synthetic-chick');
+    localStorage.setItem('escapehatch.tutorial-voice.persona.v2', 'sunny');
+    localStorage.setItem('escapehatch.tutorial-voice.previewed.v2', 'synthetic-chick::sunny');
+  });
+  await page.goto('/');
+  const control = page.getByTestId('button-tutorial-voice');
+  await expect(control).toHaveAttribute('aria-pressed', 'false');
+  expect((await voiceEvidence(page)).spoken).toEqual([]);
+  await page.getByTestId('button-tutorial-voice-preview').click();
+  await expect(page.getByTestId('tutorial-voice-consent')).toContainText('Voice auditioned');
+  await control.click();
+  await expect(control).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await voiceEvidence(page)).spoken.at(-1)).toContain('Welcome to EscapeHatch');
+});
 
 test('all twelve cute quirky and funny voice prototypes can be selected and heard', async ({ page }) => {
   test.setTimeout(90_000);
@@ -275,12 +294,12 @@ test('legacy autoplay is ignored until user auditions an avatar-aligned voice', 
 
 test('missing selected device voice never falls back to operating-system default', async ({ page }) => {
   await stubTutorialSpeech(page, false, false);
-  await page.addInitScript(() => {
+  await page.addInitScript(key => {
     localStorage.setItem('escapehatch.tutorial-voice.v2', 'on');
     localStorage.setItem('escapehatch.tutorial-voice.voice-uri.v2', 'disconnected-voice');
     localStorage.setItem('escapehatch.tutorial-voice.persona.v2', 'sunny');
-    localStorage.setItem('escapehatch.tutorial-voice.previewed.v2', 'disconnected-voice::sunny');
-  });
+    localStorage.setItem('escapehatch.tutorial-voice.previewed.v2', key);
+  }, voicePreviewKey('disconnected-voice', 'sunny'));
   await page.goto('/');
   await expect(page.getByTestId('tutorial-voice-status')).toContainText('Voice unavailable');
   expect((await voiceEvidence(page)).spoken).toEqual([]);

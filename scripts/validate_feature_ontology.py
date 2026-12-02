@@ -168,11 +168,26 @@ def validate(ontology, journey, tracked, read_text, exists):
                       "undo": "turn_back_on_notice", "runtime_proof": "not_certified"},
     }, "tutorial voice policy, persistence or proof boundary drift")
     persona_owner = voice["voice_persona"]["ontology_owner"]
+    persona_source = read_text(persona_owner)
     require(owners.get(persona_owner) == "journey-guidance" and
-            "selectableLocalVoices" in read_text(persona_owner) and
-            "voicePreviewKey" in read_text(persona_owner) and
-            "tutorialSpeechAdmitted" in read_text(persona_owner),
+            "VOICE_PROFILE_CATEGORIES" in persona_source and
+            "selectableLocalVoices" in persona_source and
+            "voicePreviewKey" in persona_source and
+            "tutorialSpeechAdmitted" in persona_source,
             "voice persona ontology or consent predicate disconnected")
+    # The scene contract must reflect *all* individually auditionable personas,
+    # not merely name three examples while the UI quietly drifts.
+    try:
+        persona_rows = persona_source.split("export const VOICE_PERSONAS = [", 1)[1].split("] as const;", 1)[0]
+    except IndexError as exc:
+        raise OntologyError("voice persona catalog or prototype index missing") from exc
+    persona_ids = re.findall(r'\\bid: "([^"]+)"', persona_rows)
+    categories = re.findall(r'\\bcategory: "(cute|quirky|funny)"', persona_rows)
+    require(len(persona_ids) == 12 and len(set(persona_ids)) == 12 and
+            persona_ids == voice["voice_persona"]["modes"] and
+            len(categories) == 12 and
+            all(categories.count(category) == 4 for category in ("cute", "quirky", "funny")),
+            "voice persona catalog/prototype drift or unbalanced category")
     require(owners.get(VOICE) == "journey-guidance" and owners.get(VOICE_ROOT) == "cockpit-ui",
             "single voice controller or root is not mapped")
     voice_source = read_text(VOICE)
@@ -184,7 +199,9 @@ def validate(ontology, journey, tracked, read_text, exists):
             "voice controller must consume canonical guidance and one mounted provider")
     require("button-tutorial-voice-preview" in voice_source and
             "selectVoice" in voice_source and "selectPersona" in voice_source and
-            "sample.onstart" in voice_source and "persist(PREVIEWED_KEY, selectionKey)" in voice_source and
+            "sample.onstart" in voice_source and "sample.onend" in voice_source and
+            "epoch !== previewEpochRef.current" in voice_source and
+            "persist(PREVIEWED_KEY, selectionKey)" in voice_source and
             "tutorialSpeechAdmitted(true, voiceURI, personaId, previewed, voices)" in voice_source and
             "registry.tutorial_voice.storage_key" in voice_source,
             "tutorial voice audition, voice selection, or consent gate disconnected")

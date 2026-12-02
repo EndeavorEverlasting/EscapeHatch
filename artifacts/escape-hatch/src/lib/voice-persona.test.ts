@@ -30,6 +30,13 @@ test('all twelve stable mascot prototypes are cute, quirky or funny and individu
 });
 test('spoken guidance cannot silently inherit legacy consent or switch personas', () => {
   const key = voicePreviewKey(friendly.voiceURI, 'sunny');
+  const signature = JSON.parse(key);
+  assert.deepEqual(signature.slice(0, 2), [friendly.voiceURI, 'sunny']);
+  assert.equal(signature[2], VOICE_PERSONAS[0].rate);
+  assert.equal(signature[3], VOICE_PERSONAS[0].pitch);
+  assert.equal(signature[4], VOICE_PERSONAS[0].sample);
+  assert.notEqual(key, 'local-friendly::sunny', 'old pair-only approval must expire');
+  assert.equal(tutorialSpeechAdmitted(true, friendly.voiceURI, 'sunny', 'local-friendly::sunny', [friendly]), false);
   assert.equal(tutorialSpeechAdmitted(false, friendly.voiceURI, 'sunny', key, [friendly]), false);
   assert.equal(tutorialSpeechAdmitted(true, '', 'sunny', key, [friendly]), false);
   assert.equal(tutorialSpeechAdmitted(true, friendly.voiceURI, 'deadpan', key, [friendly]), false);

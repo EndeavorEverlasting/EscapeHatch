@@ -1545,7 +1545,7 @@
     "voice_persona": {
       "ontology_owner": "artifacts/escape-hatch/src/lib/voice-persona.ts",
       "visual_reference": "artifacts/escape-hatch/public/escapehatch-mascot.webp",
-      "modes": ["sunny", "deadpan", "bouncy"],
+      "modes": ["sunny","deadpan","bouncy","pillow-peep","honey-bubble","starlight","curious","inventor","orbit","punny","confetti","sneaky"],
       "selection": "operator_auditions_installed_local_english_voice_and_persona",
       "narration_gate": "v2_opt_in_plus_exact_pair_previewed_plus_selected_voice_available",
       "legacy_policy": "v1_enabled_must_not_migrate_to_v2",

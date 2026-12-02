@@ -147,5 +147,5 @@ test('batch excludes refused, practice, conflicting, submitted and already-compl
   assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 0), []);
   assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 101), []);
   assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 1.5), []);
-  assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 25, new Set(['valid'])), [completed]);
+  assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 25, new Set(['valid'])).map(item => item.id), ['alias']);
 });

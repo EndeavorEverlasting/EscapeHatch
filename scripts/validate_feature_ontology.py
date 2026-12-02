@@ -198,6 +198,8 @@ def validate(ontology, journey, tracked, read_text, exists):
             "speechSynthesis" in voice_source and "TutorialVoiceProvider" in read_text(VOICE_ROOT),
             "voice controller must consume canonical guidance and one mounted provider")
     require("button-tutorial-voice-preview" in voice_source and
+            "button-tutorial-preview-stop" in voice_source and
+            "previewPlaying" in voice_source and "stopPreview" in voice_source and
             "selectVoice" in voice_source and "selectPersona" in voice_source and
             "sample.onstart" in voice_source and "sample.onend" in voice_source and
             "epoch !== previewEpochRef.current" in voice_source and

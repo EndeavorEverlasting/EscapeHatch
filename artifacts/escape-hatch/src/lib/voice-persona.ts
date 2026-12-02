@@ -118,7 +118,11 @@ export function selectableLocalVoices(voices: readonly SelectableVoice[]): Selec
 }
 
 export function voicePreviewKey(voiceURI: string, personaId: VoicePersonaId): string {
-  return voiceURI ? voiceURI + '::' + personaId : '';
+  if (!voiceURI) return '';
+  const persona = voicePersona(personaId);
+  // Exact audible-definition binding: edits to public sample, rate, or pitch
+  // automatically invalidate older approvals without a manual version bump.
+  return JSON.stringify([voiceURI, personaId, persona.rate, persona.pitch, persona.sample]);
 }
 
 export function tutorialSpeechAdmitted(

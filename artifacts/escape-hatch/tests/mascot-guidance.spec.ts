@@ -244,6 +244,32 @@ test('all twelve cute quirky and funny voice prototypes can be selected and hear
   await expect(page.getByTestId('button-birdsong-control')).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('Escape and sticky Stop sample immediately silence an unwanted audition', async ({ page }) => {
+  await stubTutorialSpeech(page, false, false, false);
+  await page.goto('/');
+  await page.getByTestId('select-tutorial-voice').selectOption('synthetic-chick');
+  await page.getByTestId('button-tutorial-voice-preview').click();
+  const quick = page.getByTestId('button-tutorial-preview-stop');
+  await expect(quick).toBeVisible();
+  await expect(page.getByTestId('button-tutorial-voice-preview-stop')).toBeVisible();
+  const beforeEscape = (await voiceEvidence(page)).cancels;
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await voiceEvidence(page)).cancels).toBeGreaterThan(beforeEscape);
+  await expect(quick).toHaveCount(0);
+  await expect(page.getByTestId('tutorial-voice-consent')).toContainText('audition before enabling');
+  await expect(page.getByTestId('button-tutorial-voice')).toHaveAttribute('aria-pressed', 'false');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId('button-tutorial-voice-preview').click();
+  const mobileStop = page.getByTestId('button-tutorial-preview-stop-mobile');
+  await expect(mobileStop).toBeInViewport();
+  const beforeStop = (await voiceEvidence(page)).cancels;
+  await mobileStop.click();
+  await expect.poll(async () => (await voiceEvidence(page)).cancels).toBeGreaterThan(beforeStop);
+  await expect(mobileStop).toHaveCount(0);
+  await expect(page.getByTestId('tutorial-voice-consent')).toContainText('audition before enabling');
+});
+
 test('aborted or incomplete speech samples never become approved narration voices', async ({ page }) => {
   await stubTutorialSpeech(page, false, false, false);
   await page.goto('/');

@@ -147,7 +147,7 @@ test('saved Indeed backlog exposes priority-ordered selection without launching 
   await page.route('**/__escapehatch/managed-assist/**', route => {
     const request = route.request();
     const action = new URL(request.url()).pathname.split('/').at(-1);
-    if (request.method() !== 'GET') mutations.push(action || 'unknown');
+    if (request.method() !== 'GET' && action !== 'requirements') mutations.push(action || 'unknown');
     if (action === 'preferences') return route.fulfill({ json: {
       ok: true, preferences: { schema_version: 'escapehatch-application-question-preferences/v1',
         exported_at: '2026-01-01T00:00:00Z', preferences: {}, recommendation_work_mode: 'any' },

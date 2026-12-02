@@ -150,6 +150,16 @@ class FeatureOntologyTests(unittest.TestCase):
         with self.assertRaisesRegex(OntologyError, "voice persona catalog/prototype drift"):
             self.check(reader=reader)
 
+    def test_preview_stop_control_must_remain_available(self):
+        owner = self.journey["tutorial_voice"]["single_owner"]
+
+        def reader(path):
+            source = (ROOT / path).read_text(encoding="utf-8")
+            return source.replace("button-tutorial-preview-stop", "removed") if path == owner else source
+
+        with self.assertRaisesRegex(OntologyError, "audition"):
+            self.check(reader=reader)
+
     def test_voice_preview_cannot_admit_on_start_instead_of_completion(self):
         owner = self.journey["tutorial_voice"]["single_owner"]
 

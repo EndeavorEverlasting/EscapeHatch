@@ -59,7 +59,11 @@ function narrationFor(target?: Target): PublicGuidance {
 function readEnabled(): boolean {
   try {
     const saved = localStorage.getItem(TUTORIAL_VOICE_KEY);
-    return saved === null ? registry.tutorial_voice.default_enabled : saved === 'on';
+    const requested = saved === null ? registry.tutorial_voice.default_enabled : saved === 'on';
+    const uri = localStorage.getItem(VOICE_URI_KEY) ?? '';
+    const persona = normalizeVoicePersonaId(localStorage.getItem(PERSONA_KEY) ?? '');
+    // A changed prototype definition must not silently inherit old autoplay consent.
+    return requested && !!uri && localStorage.getItem(PREVIEWED_KEY) === voicePreviewKey(uri, persona);
   } catch {
     return registry.tutorial_voice.default_enabled;
   }

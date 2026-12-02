@@ -181,8 +181,8 @@ def validate(ontology, journey, tracked, read_text, exists):
         persona_rows = persona_source.split("export const VOICE_PERSONAS = [", 1)[1].split("] as const;", 1)[0]
     except IndexError as exc:
         raise OntologyError("voice persona catalog or prototype index missing") from exc
-    persona_ids = re.findall(r'\\bid: "([^"]+)"', persona_rows)
-    categories = re.findall(r'\\bcategory: "(cute|quirky|funny)"', persona_rows)
+    persona_ids = re.findall(r'\bid: "([^"]+)"', persona_rows)
+    categories = re.findall(r'\bcategory: "(cute|quirky|funny)"', persona_rows)
     require(len(persona_ids) == 12 and len(set(persona_ids)) == 12 and
             persona_ids == voice["voice_persona"]["modes"] and
             len(categories) == 12 and

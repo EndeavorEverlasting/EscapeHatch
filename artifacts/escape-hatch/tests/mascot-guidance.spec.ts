@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import registry from '../../../contracts/application-journey-scenes.v1.json' with { type: 'json' };
+import { VOICE_PERSONAS, VOICE_PROFILE_CATEGORIES } from '../src/lib/voice-persona';
 
 test('mascot gives one truthful missing-profile prompt and a keyboard-safe tutorial overlay', async ({ page }) => {
   await page.goto('/');
@@ -163,8 +164,8 @@ test('avatar walks independent opportunity decision scenes and persists the chos
 
 // Instrument only the browser speech API; this proves the application requests
 // narration, not audible output from the host speaker.
-async function stubTutorialSpeech(page: import('@playwright/test').Page, blockFirst = false, consented = true) {
-  await page.addInitScript(({ block, consented }) => {
+async function stubTutorialSpeech(page: import('@playwright/test').Page, blockFirst = false, consented = true, finishSample = true) {
+  await page.addInitScript(({ block, consented, samples, finishSample }) => {
     if (consented && localStorage.getItem('escapehatch.tutorial-voice.v2') === null) {
       localStorage.setItem('escapehatch.tutorial-voice.v2', 'on');
       localStorage.setItem('escapehatch.tutorial-voice.voice-uri.v2', 'synthetic-chick');
@@ -190,14 +191,57 @@ async function stubTutorialSpeech(page: import('@playwright/test').Page, blockFi
         }
         evidence.spoken.push(utterance.text);
         utterance.onstart?.();
+        if (finishSample && samples.includes(utterance.text)) utterance.onend?.();
       },
       cancel: () => { evidence.cancels++; },
     } });
-  }, { block: blockFirst, consented });
+  }, { block: blockFirst, consented, finishSample, samples: VOICE_PERSONAS.map(persona => persona.sample) });
 }
 
 const voiceEvidence = (page: import('@playwright/test').Page) => page.evaluate(() =>
   (window as unknown as { __tutorialSpeech: { spoken: string[]; cancels: number; attempts: number } }).__tutorialSpeech);
+
+test('all twelve cute quirky and funny voice prototypes can be selected and heard', async ({ page }) => {
+  test.setTimeout(90_000);
+  await stubTutorialSpeech(page, false, false);
+  await page.goto('/');
+  const personas = page.getByTestId('select-tutorial-persona');
+  const voice = page.getByTestId('select-tutorial-voice');
+  await expect(personas.locator('optgroup')).toHaveCount(VOICE_PROFILE_CATEGORIES.length);
+  await expect(personas.locator('option')).toHaveCount(VOICE_PERSONAS.length);
+  for (const group of VOICE_PROFILE_CATEGORIES)
+    await expect(personas.locator(`optgroup[label="${group.label}"] option`)).toHaveCount(4);
+  await expect(page.getByTestId('tutorial-voice-profile-description')).toContainText('12 auditionable profiles');
+  await expect(page.getByTestId('button-tutorial-voice')).toHaveAttribute('aria-pressed', 'false');
+  await voice.selectOption('synthetic-chick');
+  for (const persona of VOICE_PERSONAS) {
+    await personas.selectOption(persona.id);
+    await expect(page.getByTestId('tutorial-voice-profile-description')).toContainText(persona.character);
+    await page.getByTestId('button-tutorial-voice-preview').click();
+    await expect.poll(async () => (await voiceEvidence(page)).spoken.at(-1)).toBe(persona.sample);
+    await expect(page.getByTestId('tutorial-voice-consent')).toContainText('Voice auditioned');
+    await expect(page.getByTestId('button-tutorial-voice')).toHaveAttribute('aria-pressed', 'false');
+  }
+  await expect(page.getByTestId('button-birdsong-control')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('aborted or incomplete speech samples never become approved narration voices', async ({ page }) => {
+  await stubTutorialSpeech(page, false, false, false);
+  await page.goto('/');
+  const toggle = page.getByTestId('button-tutorial-voice');
+  await page.getByTestId('select-tutorial-voice').selectOption('synthetic-chick');
+  await page.getByTestId('select-tutorial-persona').selectOption('pillow-peep');
+  await page.getByTestId('button-tutorial-voice-preview').click();
+  await expect.poll(async () => (await voiceEvidence(page)).spoken.at(-1)).toContain('little peep of progress');
+  await expect(page.getByTestId('tutorial-voice-consent')).toContainText('audition before enabling');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('tutorial-voice-notice')).toContainText('Select a local voice');
+  await page.getByTestId('select-tutorial-persona').selectOption('confetti');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('tutorial-voice-consent')).toContainText('audition before enabling');
+  expect((await voiceEvidence(page)).spoken.every(s => !s.includes('Welcome to EscapeHatch'))).toBe(true);
+});
 
 test('legacy autoplay is ignored until user auditions an avatar-aligned voice', async ({ page }) => {
   await stubTutorialSpeech(page, false, false);

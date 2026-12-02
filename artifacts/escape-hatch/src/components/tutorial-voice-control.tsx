@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useId, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import registry from '../../../../contracts/application-journey-scenes.v1.json' with { type: 'json' };
 import { Volume2, VolumeX } from 'lucide-react';
 import { getJourneyStop, getWorkspaceGuide } from '@/lib/journey-wayfinding';
-import { VOICE_PERSONAS, normalizeVoicePersonaId, selectableLocalVoices, tutorialSpeechAdmitted, voicePersona, voicePreviewKey, type VoicePersonaId, type SelectableVoice } from '@/lib/voice-persona';
+import { VOICE_PERSONAS, VOICE_PROFILE_CATEGORIES, normalizeVoicePersonaId, selectableLocalVoices, tutorialSpeechAdmitted, voicePersona, voicePreviewKey, type VoicePersonaId, type SelectableVoice } from '@/lib/voice-persona';
 
 export const TUTORIAL_VOICE_KEY = registry.tutorial_voice.storage_key;
 const VOICE_URI_KEY = 'escapehatch.tutorial-voice.voice-uri.v2';
@@ -59,7 +59,11 @@ function narrationFor(target?: Target): PublicGuidance {
 function readEnabled(): boolean {
   try {
     const saved = localStorage.getItem(TUTORIAL_VOICE_KEY);
-    return saved === null ? registry.tutorial_voice.default_enabled : saved === 'on';
+    const requested = saved === null ? registry.tutorial_voice.default_enabled : saved === 'on';
+    const uri = localStorage.getItem(VOICE_URI_KEY) ?? '';
+    const persona = normalizeVoicePersonaId(localStorage.getItem(PERSONA_KEY) ?? '');
+    // A changed prototype definition must not silently inherit old autoplay consent.
+    return requested && !!uri && localStorage.getItem(PREVIEWED_KEY) === voicePreviewKey(uri, persona);
   } catch {
     return registry.tutorial_voice.default_enabled;
   }
@@ -81,6 +85,8 @@ type VoiceContextValue = {
   voiceURI: string;
   personaId: VoicePersonaId;
   previewReady: boolean;
+  previewPlaying: boolean;
+  stopPreview: () => void;
   selectVoice: (uri: string) => void;
   selectPersona: (id: VoicePersonaId) => void;
   preview: () => void;
@@ -105,6 +111,7 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
   const [enabled, setEnabled] = useState(readEnabled);
   const [status, setStatus] = useState<VoiceStatus>('ready');
   const [notice, setNotice] = useState('');
+  const [previewPlaying, setPreviewPlaying] = useState(false);
   const [voiceURI, setVoiceURI] = useState(() => readStored(VOICE_URI_KEY));
   const [personaId, setPersonaId] = useState<VoicePersonaId>(() => normalizeVoicePersonaId(readStored(PERSONA_KEY)));
   const [previewed, setPreviewed] = useState(() => readStored(PREVIEWED_KEY));
@@ -122,6 +129,10 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
     v.localService && /^en(?:-|$)/i.test(v.lang));
   const persona = voicePersona(personaId);
   const selectionKey = voicePreviewKey(voiceURI, personaId);
+  // In-flight previews become invalid immediately on any selection or mute change.
+  const previewEpochRef = useRef(0);
+  const selectionRef = useRef(selectionKey);
+  selectionRef.current = selectionKey;
   const previewReady = tutorialSpeechAdmitted(true, voiceURI, personaId, previewed, voices);
   const [targets, setTargets] = useState<Record<string, RegisteredTarget>>({});
   const publish = useCallback((key: string, target: Target | null, priority: number) => {
@@ -209,6 +220,11 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     function sync(event: StorageEvent) {
+      if ([VOICE_URI_KEY, PERSONA_KEY, PREVIEWED_KEY].includes(event.key ?? '')) {
+        previewEpochRef.current += 1;
+        setPreviewPlaying(false);
+        try { window.speechSynthesis?.cancel(); } catch { /* No speech engine. */ }
+      }
       if (event.key === TUTORIAL_VOICE_KEY || event.key === null) setEnabled(readEnabled());
       if (event.key === VOICE_URI_KEY || event.key === null) setVoiceURI(readStored(VOICE_URI_KEY));
       if (event.key === PERSONA_KEY || event.key === null) setPersonaId(normalizeVoicePersonaId(readStored(PERSONA_KEY)));
@@ -220,6 +236,8 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
 
   /** Stop speaking now and keep the voice off. Cancel runs synchronously, before any re-render. */
   const silence = useCallback((announce: boolean) => {
+    previewEpochRef.current += 1;
+    setPreviewPlaying(false);
     try { window.speechSynthesis?.cancel(); } catch { /* Nothing is speaking if the engine is unavailable. */ }
     try { localStorage.setItem(TUTORIAL_VOICE_KEY, 'off'); }
     catch { /* A blocked storage backend still permits a session mute. */ }
@@ -229,6 +247,8 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
 
   /** Changing a voice or persona invalidates consent to that exact audible pairing. */
   const invalidate = useCallback(() => {
+    previewEpochRef.current += 1;
+    setPreviewPlaying(false);
     try { window.speechSynthesis?.cancel(); } catch { /* Nothing to cancel. */ }
     persist(TUTORIAL_VOICE_KEY, 'off');
     persist(PREVIEWED_KEY, '');
@@ -249,12 +269,30 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
     persist(PERSONA_KEY, id);
   }, [invalidate]);
 
+  const stopPreview = useCallback(() => {
+    previewEpochRef.current += 1;
+    try { window.speechSynthesis?.cancel(); } catch { /* No engine to cancel. */ }
+    persist(PREVIEWED_KEY, '');
+    setPreviewed('');
+    setPreviewPlaying(false);
+    setNotice('Sample stopped. Written guidance is still available.');
+  }, []);
+
   /** User-initiated audition, never autoplay; only public static example copy. */
   const preview = useCallback(() => {
+    if (enabled) {
+      setNotice('Turn off spoken guidance before auditioning another sample.');
+      return;
+    }
     if (!selectedVoice || !window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
       setNotice('No supported local English voice is selected. Written guidance remains available.');
       return;
     }
+    const epoch = ++previewEpochRef.current;
+    setPreviewPlaying(false);
+    // Clear the previous admission *before* playback; a canceled sample is not a completed audition.
+    persist(PREVIEWED_KEY, '');
+    setPreviewed('');
     try {
       window.speechSynthesis.cancel();
       const sample = new SpeechSynthesisUtterance(persona.sample);
@@ -263,16 +301,32 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
       sample.rate = persona.rate;
       sample.pitch = persona.pitch;
       sample.onstart = () => {
+        if (epoch === previewEpochRef.current && selectionRef.current === selectionKey) {
+          setPreviewPlaying(true);
+          setNotice('Playing the character sample…');
+        }
+      };
+      sample.onend = () => {
+        if (epoch !== previewEpochRef.current || selectionRef.current !== selectionKey) return;
+        setPreviewPlaying(false);
         persist(PREVIEWED_KEY, selectionKey);
         setPreviewed(selectionKey);
-        setNotice('Sample heard. You can now turn on spoken guidance.');
+        setNotice('Sample completed. You can now turn on spoken guidance.');
       };
-      sample.onerror = () => setNotice('Voice preview failed. Choose another local voice or keep written guidance.');
+      sample.onerror = () => {
+        if (epoch === previewEpochRef.current) {
+          setPreviewPlaying(false);
+          setNotice('Voice preview failed. Choose another local voice or keep written guidance.');
+        }
+      };
       window.speechSynthesis.speak(sample);
     } catch {
-      setNotice('Voice preview unavailable. Written guidance remains available.');
+      if (epoch === previewEpochRef.current) {
+        setPreviewPlaying(false);
+        setNotice('Voice preview unavailable. Written guidance remains available.');
+      }
     }
-  }, [selectedVoice, persona, selectionKey]);
+  }, [enabled, selectedVoice, persona, selectionKey]);
 
   const turnOn = useCallback(() => {
     if (!tutorialSpeechAdmitted(true, voiceURI, personaId, previewed, voices)) {
@@ -288,23 +342,23 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
     if (enabled) silence(false); else turnOn();
   }
 
-  // Escape silences the voice only while it is speaking or waiting to speak, so it never
-  // changes what Escape does for dialogs and menus at any other time. It does not
-  // preventDefault, so an open dialog still closes.
+  // Escape immediately stops an unwanted audition too, without consuming the
+  // dialog/menu Escape behavior or affecting unrelated key presses.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled && !previewPlaying) return;
     function onKey(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.repeat || !event.isTrusted) return;
+      if (previewPlaying) { stopPreview(); return; }
       const synth = window.speechSynthesis;
-      if (status === 'speaking' || status === 'waiting' || synth?.speaking || synth?.pending) silence(true);
+      if (enabled && (status === 'speaking' || status === 'waiting' || synth?.speaking || synth?.pending)) silence(true);
     }
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [enabled, status, silence]);
+  }, [enabled, previewPlaying, status, silence, stopPreview]);
 
   // Leaving or reloading the page must not leave a voice talking behind it.
   useEffect(() => {
-    const stop = () => { try { window.speechSynthesis?.cancel(); } catch { /* No engine to stop. */ } };
+    const stop = () => { previewEpochRef.current += 1; setPreviewPlaying(false); try { window.speechSynthesis?.cancel(); } catch { /* No engine to stop. */ } };
     window.addEventListener('pagehide', stop);
     return () => window.removeEventListener('pagehide', stop);
   }, []);
@@ -315,7 +369,7 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  return <VoiceContext.Provider value={{ enabled, status, label, sceneKey, toggle, publish, silence, turnOn, notice, voices, voiceURI, personaId, previewReady, selectVoice, selectPersona, preview }}>{children}</VoiceContext.Provider>;
+  return <VoiceContext.Provider value={{ enabled, status, label, sceneKey, toggle, publish, silence, turnOn, notice, voices, voiceURI, personaId, previewReady, previewPlaying, stopPreview, selectVoice, selectPersona, preview }}>{children}</VoiceContext.Provider>;
 }
 
 /**
@@ -326,7 +380,7 @@ export function TutorialVoiceProvider({ children }: { children: ReactNode }) {
 export function TutorialVoiceQuickOff({ compact = false }: { compact?: boolean }) {
   const voice = useContext(VoiceContext);
   if (!voice) return null;
-  const { enabled, status, silence, turnOn, notice } = voice;
+  const { enabled, status, silence, turnOn, notice, previewPlaying, previewReady, stopPreview } = voice;
   const suffix = compact ? '-mobile' : '';
   const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary';
   return <div data-testid={`tutorial-voice-quick${suffix}`} className={compact ? 'flex items-center' : 'mt-4 px-1'}>
@@ -337,7 +391,12 @@ export function TutorialVoiceQuickOff({ compact = false }: { compact?: boolean }
       <VolumeX size={16} aria-hidden="true" />
       {compact ? 'Mute' : 'Mute voice'}
     </button>}
-    {!enabled && notice && <button type="button" data-tutorial-voice-mute onClick={turnOn}
+    {previewPlaying && <button type="button" onClick={stopPreview} data-tutorial-voice-mute
+      aria-label="Stop the current voice sample immediately" data-testid={`button-tutorial-preview-stop${suffix}`}
+      className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-xs font-bold text-foreground ${focus}`}>
+      <VolumeX size={16} aria-hidden="true" />Stop sample
+    </button>}
+    {!enabled && !previewPlaying && notice && previewReady && <button type="button" data-tutorial-voice-mute onClick={turnOn}
       aria-label="Tutorial voice is off. Turn it back on." data-testid={`button-tutorial-voice-undo${suffix}`}
       className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-secondary px-3 py-2 text-xs font-bold text-foreground ${focus}`}>
       <Volume2 size={16} aria-hidden="true" />
@@ -352,7 +411,7 @@ export function TutorialVoiceControl({ route }: { route?: string }) {
   useTutorialGuidance(route ? { kind: 'route', id: route } : null, 1);
   const voice = useContext(VoiceContext);
   if (!voice) return null;
-  const { enabled, status, label, sceneKey, toggle, voices, voiceURI, personaId, previewReady, selectVoice, selectPersona, preview } = voice;
+  const { enabled, status, label, sceneKey, toggle, voices, voiceURI, personaId, previewReady, previewPlaying, stopPreview, selectVoice, selectPersona, preview } = voice;
   return <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="tutorial-voice-control">
     <img key={sceneKey} src="/escapehatch-mascot.webp" width={64} height={64} alt="" aria-hidden="true" data-testid="tutorial-voice-avatar" data-scene={sceneKey} data-tutorial-enabled={enabled} className="tutorial-scene-avatar h-16 w-16 shrink-0 object-contain" />
     <button type="button" aria-pressed={enabled} aria-label={enabled ? 'Turn tutorial voice off' : 'Turn tutorial voice on'}
@@ -366,9 +425,15 @@ export function TutorialVoiceControl({ route }: { route?: string }) {
       <select aria-label="Chick personality" data-testid="select-tutorial-persona" value={personaId}
         onChange={event => selectPersona(normalizeVoicePersonaId(event.target.value))}
         className="min-h-11 rounded-md border border-border bg-card px-2 text-foreground">
-        {VOICE_PERSONAS.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+        {VOICE_PROFILE_CATEGORIES.map(category => <optgroup key={category.id} label={category.label}>
+          {VOICE_PERSONAS.filter(choice => choice.category === category.id).map(choice =>
+            <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+        </optgroup>)}
       </select>
     </label>
+    <span className="text-xs text-muted-foreground" data-testid="tutorial-voice-profile-description">
+      {voicePersona(personaId).character} · {VOICE_PERSONAS.length} auditionable profiles
+    </span>
     <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
       Character voice
       <select aria-label="Character voice" data-testid="select-tutorial-voice" value={voiceURI}
@@ -378,11 +443,15 @@ export function TutorialVoiceControl({ route }: { route?: string }) {
         {voices.map(choice => <option key={choice.voiceURI} value={choice.voiceURI}>{choice.name} ({choice.lang})</option>)}
       </select>
     </label>
-    <button type="button" onClick={preview} disabled={!voiceURI || !voices.some(v => v.voiceURI === voiceURI)}
+    <button type="button" onClick={preview} disabled={enabled || previewPlaying || !voiceURI || !voices.some(v => v.voiceURI === voiceURI)}
       data-testid="button-tutorial-voice-preview" data-tutorial-voice-preview
       className="min-h-11 rounded-full border border-border bg-card px-3 py-2 text-xs font-bold text-foreground disabled:opacity-50">
       Hear sample
     </button>
+    {previewPlaying && <button type="button" onClick={stopPreview} data-testid="button-tutorial-voice-preview-stop"
+      className="min-h-11 rounded-full border border-border bg-card px-3 py-2 text-xs font-bold text-foreground">
+      Stop sample
+    </button>}
     <span className="text-xs text-muted-foreground" data-testid="tutorial-voice-consent">
       {previewReady ? 'Voice auditioned · opt in to narration' : 'Written guide first · audition before enabling speech'}
     </span>

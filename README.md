@@ -1,5 +1,7 @@
 # EscapeHatch
 
+**Persistence architecture:** [Workload-aware database selection and migration gates](docs/architecture/DATABASE-WORKLOAD-DECISION.md) — consult before proposing SQLite, PostgreSQL, MySQL, a time-series store, or changes to existing local storage.
+
 A private, locally managed career workspace for preparing job applications, keeping opportunity-specific documents together, and resuming employer forms after sign-in. **Final submission always belongs to the user.**
 
 ## Hey, press me, click me.

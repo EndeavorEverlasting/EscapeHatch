@@ -3009,6 +3009,10 @@
           "role": "documentation"
         },
         {
+          "path": "docs/architecture/DATABASE-WORKLOAD-DECISION.md",
+          "role": "documentation"
+        },
+        {
           "path": "docs/adr/ADR-20261007-android-assist-presence-v1.md",
           "role": "documentation"
         },

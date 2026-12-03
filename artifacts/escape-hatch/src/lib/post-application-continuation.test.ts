@@ -132,16 +132,19 @@ test('batch excludes refused, practice, conflicting, submitted and already-compl
   const alias = a('alias', '1111111111111111', 'saved', '&from=search');
   const refused = { ...a('refused', '2222222222222222'), opportunityDecision:
     { jobDesire: 'want' as const, applicationDecision: 'do_not_apply' as const, purpose: 'career' as const } };
+  const refusedAlias = a('refused-alias', '2222222222222222', 'saved', '&from=search');
   const practice = { ...a('practice', '3333333333333333'), opportunityDecision:
     { jobDesire: 'want' as const, applicationDecision: 'apply' as const, purpose: 'interview_practice' as const } };
+  const practiceAlias = a('practice-alias', '3333333333333333', 'saved', '&from=search');
   const notWanted = { ...a('not-wanted', '4444444444444444'), opportunityDecision:
     { jobDesire: 'do_not_want' as const, applicationDecision: 'apply' as const, purpose: 'career' as const } };
+  const notWantedAlias = a('not-wanted-alias', '4444444444444444', 'saved', '&from=search');
   const conflicted = { ...a('conflicted', '5555555555555555'), reconciliationConflict: 'opportunity_url_changed' as const };
   const submitted = { ...a('submitted', '6666666666666666', 'applied') };
   const submittedAlias = a('submitted-alias', '6666666666666666', 'saved', '&from=home');
   const valid = a('valid', '7777777777777777');
   const invalid = { ...a('invalid', '8888888888888888'), url: 'https://www.indeed.com/jobs?jk=8888888888888888' };
-  const rows = [alias, completed, refused, practice, notWanted, conflicted, submitted, submittedAlias, invalid, valid];
+  const rows = [alias, completed, refusedAlias, refused, practiceAlias, practice, notWantedAlias, notWanted, conflicted, submitted, submittedAlias, invalid, valid];
   assert.deepEqual(planIndeedApplicationBatch(rows, completed.id).map(item => item.id), ['valid']);
   assert.equal(nextIndeedApplication(rows, completed.id)?.id, 'valid');
   assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 0), []);

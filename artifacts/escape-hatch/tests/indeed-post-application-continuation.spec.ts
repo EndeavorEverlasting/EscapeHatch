@@ -130,3 +130,45 @@ test('live posting workplace contradiction rejects the misleading job and automa
   expect(updatedMisleading.status).toBe('saved');
   expect(updatedMisleading.workMode).toBe('Commute required (live posting)');
 });
+
+test('saved Indeed backlog exposes priority-ordered selection without launching or submitting a job', async ({ page }) => {
+  const saved = [
+    { id: 'low', company: 'Low employer', role: 'Engineer', url: 'https://www.indeed.com/viewjob?jk=1111111111111111',
+      status: 'saved', priority: 'low', notes: '', nextAction: '', updatedAt: '2026-01-01T00:00:00Z' },
+    { id: 'high', company: 'High employer', role: 'Project Manager', url: 'https://www.indeed.com/viewjob?jk=2222222222222222',
+      status: 'saved', priority: 'high', notes: '', nextAction: '', updatedAt: '2026-01-01T00:00:00Z' },
+    { id: 'alias', company: 'Alias employer', role: 'Project Manager', url: 'https://www.indeed.com/viewjob?jk=2222222222222222&from=search',
+      status: 'saved', priority: 'normal', notes: '', nextAction: '', updatedAt: '2026-01-01T00:00:00Z' },
+  ];
+  for (let index = 0; index < 25; index++) {
+    const key = (index + 3).toString(16).padStart(16, '0');
+    saved.push({ id: 'extra-' + index, company: 'Extra employer ' + index, role: 'Engineer',
+      url: 'https://www.indeed.com/viewjob?jk=' + key, status: 'saved', priority: 'normal',
+      notes: '', nextAction: '', updatedAt: '2026-01-01T00:00:00Z' });
+  }
+  const mutations: string[] = [];
+  await page.route('**/__escapehatch/tracker/**', route => route.fulfill({ json: {
+    ok: true, connection: 'NOT_CONNECTED', localGoogleAuthPresent: false, snapshot: null,
+  } }));
+  await page.route('**/__escapehatch/managed-assist/**', route => {
+    const request = route.request();
+    const action = new URL(request.url()).pathname.split('/').at(-1);
+    if (request.method() !== 'GET' && action !== 'requirements') mutations.push(action || 'unknown');
+    if (action === 'preferences') return route.fulfill({ json: {
+      ok: true, preferences: { schema_version: 'escapehatch-application-question-preferences/v1',
+        exported_at: '2026-01-01T00:00:00Z', preferences: {}, recommendation_work_mode: 'any' },
+    } });
+    if (action === 'status') return route.fulfill({ json: { ok: true, browserOpen: false, state: 'idle' } });
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto('/');
+  await page.evaluate(rows => localStorage.setItem('escape-hatch-applications', JSON.stringify(rows)), saved);
+  await page.goto('/assist');
+  const queue = page.getByTestId('saved-indeed-batch-queue');
+  await expect(queue).toContainText('25 ready to review');
+  await expect(page.getByTestId('saved-indeed-batch-preview')).toContainText('High employer');
+  await expect(page.getByTestId('saved-indeed-batch-preview').locator('li')).toHaveCount(25);
+  await page.getByTestId('select-next-saved-indeed').click();
+  await expect(page.getByTestId('managed-job-url')).toHaveValue(saved[1].url);
+  expect(mutations).toEqual([]);
+});

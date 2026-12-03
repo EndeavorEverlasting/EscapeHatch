@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Application } from './storage.ts';
-import { recordedApplication, nextIndeedPosting, nextIndeedApplication, isActiveApplicationBinding, reconcileLiveWorkplaceContradiction } from './post-application-continuation.ts';
+import { recordedApplication, nextIndeedPosting, nextIndeedApplication, planIndeedApplicationBatch, isActiveApplicationBinding, reconcileLiveWorkplaceContradiction } from './post-application-continuation.ts';
 import { evaluateOpportunityFit, evaluateWorkplaceEligibility, allowsAutomaticRecommendation } from './opportunity-fit.ts';
 
 const a = (id: string, key: string, status: Application['status'] = 'saved', suffix = ''): Application => ({
@@ -109,4 +109,46 @@ test('live workplace contradiction updates workMode, preserves non-applied statu
     new Set([contradicted.id, backup.id]),
   );
   assert.equal(second.next, null);
+});
+
+test('saved Indeed batch resumes preparations, honors explicit apply, ranks priorities and collapses tracking aliases', () => {
+  const original = [
+    { ...a('alias', 'cccccccccccccccc', 'saved', '&from=search'), priority: 'normal' as const, workMode: 'Remote' },
+    { ...a('unknown', 'dddddddddddddddd'), priority: 'high' as const },
+    { ...a('high', 'cccccccccccccccc'), priority: 'high' as const, workMode: 'Remote' },
+    { ...a('approved', 'bbbbbbbbbbbbbbbb'), workMode: 'Remote',
+      opportunityDecision: { jobDesire: 'want' as const, applicationDecision: 'apply' as const, purpose: 'career' as const } },
+    { ...a('resume', 'aaaaaaaaaaaaaaaa', 'preparing'), priority: 'low' as const, workMode: 'Remote' },
+  ];
+  const before = JSON.stringify(original);
+  assert.deepEqual(planIndeedApplicationBatch(original, '', 'remote_only').map(item => item.id), ['resume', 'approved', 'high']);
+  assert.deepEqual(planIndeedApplicationBatch(original, '', 'remote_only', 2).map(item => item.id), ['resume', 'approved']);
+  assert.equal(nextIndeedApplication(original, '', 'remote_only')?.id, 'resume');
+  assert.equal(JSON.stringify(original), before, 'planning must not mutate the applicant ledger');
+});
+
+test('batch excludes refused, practice, conflicting, submitted and already-completed posting aliases', () => {
+  const completed = a('completed', '1111111111111111');
+  const alias = a('alias', '1111111111111111', 'saved', '&from=search');
+  const refused = { ...a('refused', '2222222222222222'), opportunityDecision:
+    { jobDesire: 'want' as const, applicationDecision: 'do_not_apply' as const, purpose: 'career' as const } };
+  const refusedAlias = a('refused-alias', '2222222222222222', 'saved', '&from=search');
+  const practice = { ...a('practice', '3333333333333333'), opportunityDecision:
+    { jobDesire: 'want' as const, applicationDecision: 'apply' as const, purpose: 'interview_practice' as const } };
+  const practiceAlias = a('practice-alias', '3333333333333333', 'saved', '&from=search');
+  const notWanted = { ...a('not-wanted', '4444444444444444'), opportunityDecision:
+    { jobDesire: 'do_not_want' as const, applicationDecision: 'apply' as const, purpose: 'career' as const } };
+  const notWantedAlias = a('not-wanted-alias', '4444444444444444', 'saved', '&from=search');
+  const conflicted = { ...a('conflicted', '5555555555555555'), reconciliationConflict: 'opportunity_url_changed' as const };
+  const submitted = { ...a('submitted', '6666666666666666', 'applied') };
+  const submittedAlias = a('submitted-alias', '6666666666666666', 'saved', '&from=home');
+  const valid = a('valid', '7777777777777777');
+  const invalid = { ...a('invalid', '8888888888888888'), url: 'https://www.indeed.com/jobs?jk=8888888888888888' };
+  const rows = [alias, completed, refusedAlias, refused, practiceAlias, practice, notWantedAlias, notWanted, conflicted, submitted, submittedAlias, invalid, valid];
+  assert.deepEqual(planIndeedApplicationBatch(rows, completed.id).map(item => item.id), ['valid']);
+  assert.equal(nextIndeedApplication(rows, completed.id)?.id, 'valid');
+  assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 0), []);
+  assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 101), []);
+  assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 1.5), []);
+  assert.deepEqual(planIndeedApplicationBatch(rows, '', 'any', 25, new Set(['valid'])).map(item => item.id), ['alias']);
 });

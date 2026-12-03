@@ -2,7 +2,7 @@ import { useOpportunityDocuments } from './opportunity-documents';
 import { ApplicationPuzzle } from './application-puzzle';
 import { ApplicationOutcome } from './application-outcome';
 import { useTutorialGuidance } from './tutorial-voice-control';
-import { recordedApplication, nextIndeedPosting, nextIndeedApplication, isActiveApplicationBinding, reconcileLiveWorkplaceContradiction, type LiveWorkplaceContradictionState, type OutcomeBinding } from '@/lib/post-application-continuation';
+import { recordedApplication, nextIndeedPosting, nextIndeedApplication, planIndeedApplicationBatch, isActiveApplicationBinding, reconcileLiveWorkplaceContradiction, type LiveWorkplaceContradictionState, type OutcomeBinding } from '@/lib/post-application-continuation';
 import { allowsAutomaticRecommendation, evaluateOpportunityFit } from '@/lib/opportunity-fit';
 import { useRecommendationWorkMode } from './use-recommendation-work-mode';
 import { isLockedIndeedPosting, lockedIndeedPostingKeys } from '@/lib/indeed-posting-identity';
@@ -737,6 +737,7 @@ export function ManagedBrowserAssist({ profile, setProfile, applications, setApp
   const completedApplication = recordedApplication(currentPage ?? recordedBinding, applications);
   const selectedOpportunity = applications.find(item => item.id === selectedOpportunityId && item.url === url);
   const fit = selectedOpportunity ? evaluateOpportunityFit(assistProfile, selectedOpportunity.jobDescription) : null;
+  const savedIndeedBatch = recommendationMode === null ? [] : planIndeedApplicationBatch(applications, '', recommendationMode, 25);
   useTutorialGuidance(completedApplication && completedApplication.id !== dismissedOutcomeId
     ? { kind: 'supplemental', id: 'recorded-outcome' }
     : { kind: 'scene', id: journey.current.id, nextId: journey.next.id }, 30);
@@ -786,6 +787,31 @@ export function ManagedBrowserAssist({ profile, setProfile, applications, setApp
       </div>
 
       {continuityError && <p role="alert" className="mt-4 text-sm">{continuityError}</p>}
+      {recommendationMode !== null && <section aria-label="Saved Indeed preparation queue"
+        data-testid="saved-indeed-batch-queue" className="mt-5 rounded-xl border border-border p-4 text-sm">
+        <h3 className="font-semibold">Saved Indeed queue · {savedIndeedBatch.length} ready to review{savedIndeedBatch.length === 25 ? ' (first 25)' : ''}</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Deduplicated and ordered by unfinished preparations, your explicit apply decisions, then priority.
+          This selects a job for your review; it never submits an application or bypasses the employer form.
+        </p>
+        {savedIndeedBatch.length ? <div className="mt-3 space-y-3">
+          <button className={secondary} type="button" data-testid="select-next-saved-indeed"
+            disabled={busy || !runtimeChecked || browserOpen}
+            onClick={() => {
+              const candidate = savedIndeedBatch[0];
+              operatorSelected.current = true;
+              setNextDispatch(null);
+              setPendingAfterLogin(null);
+              setSelectedOpportunityId(candidate.id);
+              setUrl(candidate.url);
+              rememberOpportunity(candidate);
+              setMessage('Next saved Indeed job selected for review. Open the application only when ready.');
+            }}>Select next saved job: {savedIndeedBatch[0].company}</button>
+          <ol className="max-h-60 list-decimal space-y-1 overflow-y-auto pl-5 text-xs text-muted-foreground" data-testid="saved-indeed-batch-preview">
+            {savedIndeedBatch.map(item => <li key={item.id}>{item.company} — {item.role}</li>)}
+          </ol>
+        </div> : <p className="mt-3 text-xs text-muted-foreground">No distinct eligible Indeed posting is currently queued under your saved recommendation policy. Manual selection remains available.</p>}
+      </section>}
       <div className="mt-6 grid gap-4 lg:grid-cols-[1fr_auto]">
         <div className="space-y-3">
           {applications.some((application) => application.url) && (

@@ -81,15 +81,18 @@ export function planIndeedApplicationBatch(
     (item.status === 'saved' || item.status === 'preparing') &&
     !item.submissionEvidence && !item.reconciliationConflict &&
     item.id !== completedId && !excludedIds.has(item.id);
-  // A submitted, disputed, closed or already-attempted alias locks the entire posting.
-  const locked = lockedIndeedPostingKeys(applications.filter(item => !actionable(item)).map(item => item.url));
+  // An opt-out on any alias protects the entire exact Indeed posting, not just one tracker row.
+  const optedOut = (item: Application) => {
+    const decision = effectiveOpportunityDecision(item.notes, item.opportunityDecision);
+    return decision.jobDesire === 'do_not_want' || decision.purpose === 'interview_practice' ||
+      decision.applicationDecision === 'do_not_apply';
+  };
+  const locked = lockedIndeedPostingKeys(applications.filter(item => !actionable(item) || optedOut(item)).map(item => item.url));
   const priorityOrder = { high: 0, normal: 1, low: 2 };
   const candidates = applications.flatMap((item, index) => {
     if (!actionable(item) || !allowsAutomaticRecommendation(item, mode)) return [];
-    const decision = effectiveOpportunityDecision(item.notes, item.opportunityDecision);
     // A contradictory explicit 'apply' never overrides 'do not want' or interview practice.
-    if (decision.jobDesire === 'do_not_want' || decision.purpose === 'interview_practice' ||
-        decision.applicationDecision === 'do_not_apply') return [];
+    if (optedOut(item)) return [];
     const rank = localApplicationPreparationRank(item.notes, item.opportunityDecision);
     if (rank === null || !directIndeedPostingUrl(item.url)) return [];
     return [{ item, index, rank }];

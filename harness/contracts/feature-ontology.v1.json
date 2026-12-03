@@ -1055,11 +1055,12 @@
     {
       "id": "managed-application",
       "title": "Managed employer browser preparation",
-      "description": "Session, requirements, fill, authentication, progression and decisions.",
+      "description": "Session, requirements, fill, authentication, progression, fresh terminal readiness and decisions.",
       "anchors": [
         "artifacts/escape-hatch/browser-assist-control.ts",
         "artifacts/escape-hatch/managed-form.ts",
-        "artifacts/escape-hatch/src/components/managed-browser-assist.tsx"
+        "artifacts/escape-hatch/src/components/managed-browser-assist.tsx",
+        "artifacts/escape-hatch/application-autopilot-executor.ts"
       ],
       "files": [
         {

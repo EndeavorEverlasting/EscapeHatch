@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { prepareToFinalReview, type PageInspection, type PreparationDriver } from '../application-autopilot-executor.ts';
 import { type AdapterEvidence, type ControlObservation, type NavigationAuthorization } from '../application-navigation-policy.ts';
-import { createManagedPreparationDriver, type TrustedAdapterRegistry } from '../managed-preparation-driver.ts';
+import { createManagedPreparationDriver, observeApplicationEnvironment, type TrustedAdapterRegistry } from '../managed-preparation-driver.ts';
 import { emptyPreferences } from '../src/lib/application-preferences.ts';
 import { startSyntheticAts, type SyntheticAtsEffects, type SyntheticAtsHandle } from '../../../fixtures/application-navigation-ats/server.ts';
 
@@ -201,4 +201,18 @@ test('production driver preserves populated required answers and ignores hidden 
   const after = await journal();
   expect(after.spaAdvances.length).toBe(before.spaAdvances.length + 1);
   expect(after.terminalCommits.length).toBe(before.terminalCommits.length);
+});
+
+test('passive environment census observes structural hidden metadata without copying private values or clicking', async ({ page }) => {
+  await page.goto(ats.origin + '/apply/step/1');
+  await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin',
+    '<input type="hidden" value="private-fixture-token"><input aria-required="true" value="private-fixture-answer"><button disabled>Private fixture label</button>'));
+  const before = await journal();
+  const shape = await observeApplicationEnvironment(page);
+  expect(shape.hiddenControls).toBeGreaterThanOrEqual(1);
+  expect(shape.requiredControls).toBeGreaterThanOrEqual(1);
+  expect(shape.disabledControls).toBeGreaterThanOrEqual(1);
+  expect(shape.incomplete).toBe(false);
+  expect(JSON.stringify(shape)).not.toMatch(/private-fixture|Private fixture/);
+  expect(await journal()).toEqual(before);
 });

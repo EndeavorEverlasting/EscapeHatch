@@ -41,7 +41,7 @@
     ]
   },
   "preparation_states": {
-    "REVIEW_READY": "Trusted terminal control observed; operator must perform final submission personally.",
+    "REVIEW_READY": "Trusted terminal control observed and freshly rebound, verified inventory and uploads, no unresolved fields, validation errors or manual gates; no terminal action authority.",
     "REVIEW_REQUIRED": "Unresolved fields, validation errors, manual gates, missing uploads, or unauthorized intermediate action; operator decides.",
     "BLOCKED": "Origin/session mismatch, loop, exhausted budget, or non-deterministic preparation; fail closed."
   },
@@ -62,5 +62,14 @@
       "REVIEW_REQUIRED",
       "BLOCKED"
     ]
+  },
+  "environment_traversal": {
+    "owner": "artifacts/escape-hatch/managed-preparation-driver.ts",
+    "observation": "observeApplicationEnvironment",
+    "reconciliation": "reconcileEnvironmentObservations",
+    "policy": "Whenever a permitted local computer-vision workflow inspects an application scene, pair it with a bounded structural DOM census and independently observed visual evidence when available. Unknown or mismatched captures abstain; no learning record confers input authority. The portable helpers do not launch or persist vision captures; native host adapter and real provider authorization remain separate gates.",
+    "privacy": "Only counts of control/form metadata; never values, labels, tokens, raw screenshots, hidden contents or applicant data.",
+    "provider": "Run only on authorized test or provider surfaces; no third-party Indeed Apply automation without authorized tooling.",
+    "proof": "Synthetic browser and pure reconciliation tests; actual computer-vision integration not yet certified."
   }
 }

@@ -31,6 +31,10 @@ For the zero-friction, extension-free, review-only application experience and it
 
 For application staples and job-application prep shorthand, use [Application Staples](harness/workflows/APPLICATION_STAPLES.md) before handing off the opportunity.
 
+### Application environment traversal and terminal readiness
+
+For permitted computer-vision application observations, use the existing managed-browser progression contract's `environment_traversal` owner: obtain a bounded structural DOM census and independent visual evidence, reconcile distinct captures, and treat the result as advisory only. Unknown or drifting interfaces require review; learning never admits a click or copies applicant/hidden-field values. Provider restrictions and the saved submission policy remain authoritative. A `REVIEW_READY` projection requires zero unresolved manual gates and a fresh matched terminal observation; it is not a submission receipt.
+
 ### Canonical installation-to-application scene graph is contractual
 
 Use `contracts/application-journey-scenes.v1.json` and its scene runbook for setup, browser and application review. Run `python scripts/validate_application_journey.py`. Preserve independently owned installer and launcher work. A click or file-picker result is not employer acceptance. For explicit approval to Submit a reviewed application, [follow the managed Lever procedure](docs/APPLICATION_ASSIST_AUTOPILOT_PLAN.md#approved-submit-on-managed-lever). It owns exact-tab, approved-résumé and receipt recovery. Credentials, CAPTCHA and personal attestations stay with the operator.

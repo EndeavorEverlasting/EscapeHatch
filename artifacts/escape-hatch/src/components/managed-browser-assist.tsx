@@ -794,7 +794,7 @@ export function ManagedBrowserAssist({ profile, setProfile, applications, setApp
           Deduplicated and ordered by unfinished preparations, your explicit apply decisions, then priority.
           This selects a job for your review; it never submits an application or bypasses the employer form.
         </p>
-        {savedIndeedBatch.length ? <div className="mt-3 flex flex-wrap items-center gap-3">
+        {savedIndeedBatch.length ? <div className="mt-3 space-y-3">
           <button className={secondary} type="button" data-testid="select-next-saved-indeed"
             disabled={busy || !runtimeChecked || browserOpen}
             onClick={() => {
@@ -807,9 +807,9 @@ export function ManagedBrowserAssist({ profile, setProfile, applications, setApp
               rememberOpportunity(candidate);
               setMessage('Next saved Indeed job selected for review. Open the application only when ready.');
             }}>Select next saved job: {savedIndeedBatch[0].company}</button>
-          <span className="text-xs text-muted-foreground" data-testid="saved-indeed-batch-preview">
-            {savedIndeedBatch.slice(0, 3).map(item => item.company + ' — ' + item.role).join(' · ')}
-          </span>
+          <ol className="max-h-60 list-decimal space-y-1 overflow-y-auto pl-5 text-xs text-muted-foreground" data-testid="saved-indeed-batch-preview">
+            {savedIndeedBatch.map(item => <li key={item.id}>{item.company} — {item.role}</li>)}
+          </ol>
         </div> : <p className="mt-3 text-xs text-muted-foreground">No distinct eligible Indeed posting is currently queued under your saved recommendation policy. Manual selection remains available.</p>}
       </section>}
       <div className="mt-6 grid gap-4 lg:grid-cols-[1fr_auto]">

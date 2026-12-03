@@ -140,6 +140,12 @@ test('saved Indeed backlog exposes priority-ordered selection without launching 
     { id: 'alias', company: 'Alias employer', role: 'Project Manager', url: 'https://www.indeed.com/viewjob?jk=2222222222222222&from=search',
       status: 'saved', priority: 'normal', notes: '', nextAction: '', updatedAt: '2026-01-01T00:00:00Z' },
   ];
+  for (let index = 0; index < 25; index++) {
+    const key = (index + 3).toString(16).padStart(16, '0');
+    saved.push({ id: 'extra-' + index, company: 'Extra employer ' + index, role: 'Engineer',
+      url: 'https://www.indeed.com/viewjob?jk=' + key, status: 'saved', priority: 'normal',
+      notes: '', nextAction: '', updatedAt: '2026-01-01T00:00:00Z' });
+  }
   const mutations: string[] = [];
   await page.route('**/__escapehatch/tracker/**', route => route.fulfill({ json: {
     ok: true, connection: 'NOT_CONNECTED', localGoogleAuthPresent: false, snapshot: null,
@@ -159,8 +165,9 @@ test('saved Indeed backlog exposes priority-ordered selection without launching 
   await page.evaluate(rows => localStorage.setItem('escape-hatch-applications', JSON.stringify(rows)), saved);
   await page.goto('/assist');
   const queue = page.getByTestId('saved-indeed-batch-queue');
-  await expect(queue).toContainText('2 ready to review');
+  await expect(queue).toContainText('25 ready to review');
   await expect(page.getByTestId('saved-indeed-batch-preview')).toContainText('High employer');
+  await expect(page.getByTestId('saved-indeed-batch-preview').locator('li')).toHaveCount(25);
   await page.getByTestId('select-next-saved-indeed').click();
   await expect(page.getByTestId('managed-job-url')).toHaveValue(saved[1].url);
   expect(mutations).toEqual([]);

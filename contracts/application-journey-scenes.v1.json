@@ -1332,6 +1332,50 @@
         "artifacts/escape-hatch/src/components/managed-browser-assist.tsx",
         "artifacts/escape-hatch/application-submission-policy.ts"
       ]
+    },
+    {
+      "id": "interview",
+      "route": "/interview",
+      "title": "Rehearse your career story",
+      "detail": "Collect reusable accolades, practice for a saved opportunity, and reflect in the private installed workspace.",
+      "action": "Return to opportunities",
+      "next": "applications",
+      "badge": "Practice",
+      "host_scene": null,
+      "feature_ids": [
+        "journey-guidance",
+        "cockpit-ui",
+        "interview-practice",
+        "workspace-identity"
+      ],
+      "avatar_guide": {
+        "copy_owner": "detail",
+        "next_action_owner": "action",
+        "surfaces": [
+          {
+            "path": "artifacts/escape-hatch/src/components/workspace-journey-guide.tsx",
+            "marker": "workspace-journey-guide",
+            "kind": "active_cockpit"
+          },
+          {
+            "path": "artifacts/escape-hatch/src/components/journey-atlas.tsx",
+            "marker": "journey-branch-preview",
+            "kind": "workspace_preview"
+          }
+        ],
+        "native_runtime_proof": "not_certified",
+        "voice_paths": [
+          "artifacts/escape-hatch/src/components/tutorial-voice-control.tsx",
+          "artifacts/escape-hatch/src/main.tsx",
+          "artifacts/escape-hatch/src/App.tsx",
+          "artifacts/escape-hatch/src/components/journey-atlas.tsx"
+        ]
+      },
+      "implementation_paths": [
+        "artifacts/escape-hatch/src/components/interview-practice-scene.tsx",
+        "artifacts/escape-hatch/src/lib/interview-practice.ts",
+        "artifacts/escape-hatch/src/lib/workspace-bootstrap.ts"
+      ]
     }
   ],
   "resume_persistence": {
@@ -1571,5 +1615,42 @@
       "undo": "turn_back_on_notice",
       "runtime_proof": "not_certified"
     }
+  },
+  "interview_practice": {
+    "schema": "escapehatch/interview-practice/v1",
+    "route": "/interview",
+    "storage_key": "escape-hatch-interview-practice-v1",
+    "storage_owner": "escapehatch-local-workspace/v1",
+    "admission": "confirmed_installed_workspace_owner",
+    "accolade_authority": "user_attested_revisioned_evidence",
+    "opportunity_binding": "exact_saved_opportunity_or_explicit_general_practice",
+    "question_authority": "local_practice_templates_not_employer_confirmed",
+    "review_authority": "user_self_review_not_automated_score",
+    "application_effect": "none",
+    "privacy": "private_host_only_no_public_repository_records",
+    "stages": [
+      {
+        "id": "COLLECT",
+        "title": "Collect",
+        "detail": "Record evidence and its limits."
+      },
+      {
+        "id": "SELECT",
+        "title": "Select",
+        "detail": "Choose a saved opportunity or general practice."
+      },
+      {
+        "id": "REHEARSE",
+        "title": "Rehearse",
+        "detail": "Answer role and evidence-linked questions."
+      },
+      {
+        "id": "REFLECT",
+        "title": "Reflect",
+        "detail": "Review your answer and save the next focus."
+      }
+    ],
+    "transition": "COLLECT -> SELECT -> REHEARSE -> REFLECT -> SELECT or COLLECT",
+    "proof": "source_only_until_native_host_readback"
   }
 }

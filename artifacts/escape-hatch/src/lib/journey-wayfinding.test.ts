@@ -31,7 +31,8 @@ test('submission, legal decisions, login and install consent stay operator-owned
 });
 test('prepare-before-apply destinations remain visible, not gated by agent invocation', () => {
   const stages = JOURNEY_DESTINATIONS.map(s => s.route);
-  assert.equal(stages.length, 7);
+  assert.equal(stages.length, 8);
+  assert.ok(PUBLIC_ROUTES.includes('/interview'));
   assert.deepEqual(stages.slice(0,3), ['/sources','/profile','/answers']);
   assert.ok(stages.includes('/applications') && stages.includes('/assist'));
 });
@@ -41,7 +42,7 @@ test('materials is a round-trip branch from Browser assist', () => {
   assert.equal(JOURNEY_DESTINATIONS.find(stop => stop.id === 'materials')?.next, 'assist');
   assert.ok(PUBLIC_ROUTES.includes('/materials'));
   assert.equal(new Set(PUBLIC_ROUTES).size, PUBLIC_ROUTES.length);
-  assert.deepEqual(PUBLIC_ROUTES, ['/', '/profile', '/sources', '/answers', '/applications', '/assist', '/materials', '/journey']);
+  assert.deepEqual(PUBLIC_ROUTES, ['/', '/profile', '/sources', '/answers', '/applications', '/assist', '/materials', '/journey', '/interview']);
 });
 
 test('profile and employer destinations advertise only the work their surfaces own', () => {

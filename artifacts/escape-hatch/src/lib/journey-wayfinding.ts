@@ -1,6 +1,6 @@
 import registry from '../../../../contracts/application-journey-scenes.v1.json' with { type: 'json' };
 
-export const PUBLIC_ROUTES = ['/', '/profile', '/sources', '/answers', '/applications', '/assist', '/materials', '/journey'] as const;
+export const PUBLIC_ROUTES = ['/', '/profile', '/sources', '/answers', '/applications', '/assist', '/materials', '/journey', '/interview'] as const;
 
 /** The guide only projects catalogued text and destinations. Host code owns progression. */
 export const JOURNEY_DESTINATIONS = registry.guide_stops.map(({ id, route, title, detail, action, next, badge, host_scene }) =>
@@ -60,6 +60,6 @@ export function journeyAtlasHref(sceneId: string, opportunityId?: string) {
   return '/journey?' + query;
 }
 
-export function journeyOpportunityHref(route: '/assist' | '/materials', opportunityId?: string) {
+export function journeyOpportunityHref(route: '/assist' | '/materials' | '/interview', opportunityId?: string) {
   return opportunityId ? route + '?' + new URLSearchParams({ opportunityId }).toString() : route;
 }

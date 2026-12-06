@@ -3609,6 +3609,29 @@
           "role": "evidence"
         }
       ]
+    },
+    {
+      "id": "interview-practice",
+      "title": "Interview practice and career evidence",
+      "description": "Owner-scoped revisioned accolades, opportunity rehearsal, reflection and private persistence.",
+      "anchors": [
+        "artifacts/escape-hatch/src/lib/interview-practice.ts",
+        "artifacts/escape-hatch/src/components/interview-practice-scene.tsx"
+      ],
+      "files": [
+        {
+          "path": "artifacts/escape-hatch/src/lib/interview-practice.ts",
+          "role": "source"
+        },
+        {
+          "path": "artifacts/escape-hatch/src/components/interview-practice-scene.tsx",
+          "role": "source"
+        },
+        {
+          "path": "artifacts/escape-hatch/src/lib/interview-practice.test.ts",
+          "role": "test"
+        }
+      ]
     }
   ]
 }

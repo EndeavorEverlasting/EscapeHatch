@@ -24,7 +24,7 @@ export function JourneyAtlas({ applications }: { applications: Application[] }) 
     previewHeading.current?.focus();
   }, [preview]);
   const branches = preview ? getJourneyBranches(preview.id, containerWorkspace) : [];
-  const destination = (route: string) => route === '/assist' || route === '/materials'
+  const destination = (route: string) => route === '/assist' || route === '/materials' || route === '/interview'
     ? journeyOpportunityHref(route, opportunityId)
     : route;
 
@@ -117,6 +117,7 @@ export function JourneyAtlas({ applications }: { applications: Application[] }) 
         { route: '/sources', name: 'Sources', detail: 'Review career documents' },
         { route: '/profile', name: 'Profile', detail: 'Your editable career details' },
         { route: '/answers', name: 'Answer library', detail: 'Reusable approved answers' },
+        { route: '/interview', name: 'Interview practice', detail: 'Career evidence and private rehearsal' },
         { route: '/applications', name: 'Applications', detail: 'Your tracked opportunities' },
         { route: '/materials', name: 'Materials', detail: 'Review role-specific documents before use' },
         { route: '/assist', name: containerWorkspace ? containerAssistLabel : 'Browser assist', detail: containerWorkspace ? 'Review saved answers and career details' : 'Employer-form puzzle and checkpoints' },

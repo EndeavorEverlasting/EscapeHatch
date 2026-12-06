@@ -4,6 +4,7 @@ import { JOURNEY_RESUME_KEY, parseJourneyResume, type JourneyResume } from './ap
 import { SOURCE_BINDINGS_KEY, parseSourceBindings } from './source-bridge.ts';
 import { reconcileSubmissionReceipts } from './submission-reconciliation.ts';
 import { checkOwnerBoundary } from './context-owner-boundary.ts';
+import { INTERVIEW_KEY, parseInterviewBank, belongsTo } from './interview-practice.ts';
 
 export const WORKSPACE_SCHEMA = 'escapehatch-local-workspace/v1';
 export const workspaceParsers = {
@@ -14,6 +15,7 @@ export const workspaceParsers = {
   [ASSIST_ANSWERS_KEY]: parseAssistAnswers,
   [SOURCE_BINDINGS_KEY]: parseSourceBindings,
   [JOURNEY_RESUME_KEY]: parseJourneyResume,
+  [INTERVIEW_KEY]: parseInterviewBank,
 };
 export type WorkspaceValues = Record<string, unknown>;
 export type SavedWorkspace = { schema: typeof WORKSPACE_SCHEMA; values: WorkspaceValues };
@@ -37,7 +39,7 @@ export function parseSavedWorkspace(value: unknown): SavedWorkspace | null {
 export function hasContext(values: WorkspaceValues): boolean {
   const profile = parseProfileStorage(values[PROFILE_KEY]);
   const assist = parseAssistProfile(values[ASSIST_KEY]);
-  return Boolean(profile && Object.values(profile).some(value => value.trim()) ||
+  return Boolean(parseInterviewBank(values[INTERVIEW_KEY]) || profile && Object.values(profile).some(value => value.trim()) ||
     assist && (assist.summary.trim() || Object.values(assist.contact).some(value => value.trim()) ||
       assist.links.length || assist.skills.length || assist.projects.length || assist.experience.length || assist.education.length || assist.proposals.length) ||
     [ANSWERS_KEY, APPLICATIONS_KEY, ASSIST_ANSWERS_KEY, SOURCE_BINDINGS_KEY].some(key => Array.isArray(values[key]) && (values[key] as unknown[]).length));
@@ -78,7 +80,7 @@ export function reconcileWorkspace(local: SavedWorkspace, saved: SavedWorkspace)
   const ownerContext = (workspace: SavedWorkspace) => {
     const values = workspace.values;
     const assist = parseAssistProfile(values[ASSIST_KEY]);
-    const dependent = [ANSWERS_KEY, APPLICATIONS_KEY, ASSIST_ANSWERS_KEY, SOURCE_BINDINGS_KEY]
+    const dependent = Boolean(parseInterviewBank(values[INTERVIEW_KEY])) || [ANSWERS_KEY, APPLICATIONS_KEY, ASSIST_ANSWERS_KEY, SOURCE_BINDINGS_KEY]
       .some(key => Array.isArray(values[key]) && (values[key] as unknown[]).length > 0) ||
       Boolean(assist && (assist.summary.trim() || assist.links.length || assist.skills.length ||
         assist.projects.length || assist.experience.length || assist.education.length || assist.proposals.length));
@@ -89,6 +91,9 @@ export function reconcileWorkspace(local: SavedWorkspace, saved: SavedWorkspace)
       hasDependentData: dependent,
     };
   };
+  const localBank = parseInterviewBank(local.values[INTERVIEW_KEY]);
+  const savedBank = parseInterviewBank(saved.values[INTERVIEW_KEY]);
+  if (localBank && savedBank && !belongsTo(localBank, savedBank)) return { workspace: local, conflicts: ['OWNER_CONTEXT_CONFLICT'] };
   const ownerBoundary = checkOwnerBoundary(ownerContext(local), ownerContext(saved));
   const values = { ...local.values };
   const conflicts: string[] = [];

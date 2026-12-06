@@ -395,3 +395,28 @@ test('two applicant stores stay independent when two developer harnesses reuse o
       'Applicant B');
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });
+
+test('interview evidence belongs to the workspace and survives an exact CAS restart', async () => {
+  const { INTERVIEW_KEY, emptyInterviewBank, saveAccolade, buildPracticeQuestions, recordPracticeAttempt } = await import('./src/lib/interview-practice.ts');
+  const owner = { ownerId: '10000000-0000-4000-8000-000000000001', workspaceId: '20000000-0000-4000-8000-000000000001' };
+  const stamp = '2026-01-01T00:00:00.000Z';
+  const story = { title: 'Synthetic delivery', situation: 'Fixture', task: 'Fixture task', action: 'Fixture action', result: 'Fixture result', limits: 'Not independently verified', tags: ['delivery'], sourceRef: 'synthetic' };
+  const bank = saveAccolade(emptyInterviewBank(owner), owner, story, '30000000-0000-4000-8000-000000000001', stamp);
+  const q = buildPracticeQuestions(bank, null)[0];
+  const practiced = recordPracticeAttempt(bank, owner, null, q, 'Fixture answer', ['action'], 'Improve result', '40000000-0000-4000-8000-000000000001', stamp);
+  const saved = { ...workspace(), values: { ...workspace().values, [INTERVIEW_KEY]: practiced } };
+  assert.deepEqual(parseSavedWorkspace(saved), saved);
+  const foreign = { ...saved, values: { ...saved.values, [INTERVIEW_KEY]: { ...practiced, ownerId: '10000000-0000-4000-8000-000000000002' } } };
+  assert.deepEqual(reconcileWorkspace(saved, foreign).conflicts, ['OWNER_CONTEXT_CONFLICT']);
+  assert.equal(parseSavedWorkspace({ ...saved, values: { ...saved.values, [INTERVIEW_KEY]: { ...practiced, attempts: [{}] } } }), null);
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'eh-interview-'));
+  const file = path.join(directory, 'workspace.json');
+  try {
+    const result = await saveWorkspace(saved, null, file);
+    assert.deepEqual((await readWorkspace(file))?.workspace, saved);
+    const edited = { ...saved, values: { ...saved.values, [INTERVIEW_KEY]: saveAccolade(practiced, owner, { ...story, result: 'Corrected' }, bank.accolades[0].id, stamp) } };
+    await saveWorkspace(edited, result.revision, file);
+    await assert.rejects(saveWorkspace(saved, result.revision, file), /CONFLICT/);
+    assert.deepEqual((await readWorkspace(file))?.workspace, edited);
+  } finally { await fs.rm(directory, { recursive: true, force: true }); }
+});

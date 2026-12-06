@@ -87,7 +87,7 @@ function PracticeRoom({ bank, owner, applications, persist }: { bank: InterviewB
   const search = useSearch();
   const requested = new URLSearchParams(search).get('opportunityId');
   const matches = requested === null ? [] : applications.filter(a=>a.id===requested);
-  const valid = requested === null || matches.length === 1;
+  const valid = requested === null || (requested.length > 0 && matches.length === 1);
   const opportunity = matches.length === 1 ? matches[0] : null;
   const questions = valid ? buildPracticeQuestions(bank,opportunity) : [];
   const [selection,setSelection] = useState('');
@@ -124,7 +124,11 @@ export function InterviewPracticeScene({ applications }: { applications: Applica
       const next=readBank(binding);setOwner(binding);setBank(next);setMessage('Private workspace confirmed.');
     } catch(e) {setMessage((e as Error).message);}
   }
-  useEffect(()=>{void refresh();},[]);
+  useEffect(()=>{void refresh();
+    const changed = (event: StorageEvent) => { if (event.key === INTERVIEW_KEY || event.key === null) void refresh(); };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  },[]);
   async function selectOwner() {
     setBusy(true);
     try {

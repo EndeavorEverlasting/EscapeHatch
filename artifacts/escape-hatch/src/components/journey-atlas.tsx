@@ -24,7 +24,9 @@ export function JourneyAtlas({ applications }: { applications: Application[] }) 
     previewHeading.current?.focus();
   }, [preview]);
   const branches = preview ? getJourneyBranches(preview.id, containerWorkspace) : [];
-  const destination = (route: string) => route === '/assist' || route === '/materials' || route === '/interview'
+  const destination = (route: string) => route === '/interview'
+    ? journeyOpportunityHref(route, requestedId ?? undefined)
+    : route === '/assist' || route === '/materials'
     ? journeyOpportunityHref(route, opportunityId)
     : route;
 

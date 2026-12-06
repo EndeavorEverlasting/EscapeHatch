@@ -8,6 +8,7 @@ import { readWorkspace, saveWorkspace, MAX_WORKSPACE_BYTES } from './workspace-f
 import { readPreferences } from './preference-file.ts';
 import { readHostWorkspaceOwner, selectHostWorkspace } from './workspace-owner-file.ts';
 import { PROFILE_KEY } from './src/lib/storage.ts';
+import { INTERVIEW_KEY, parseInterviewBank, belongsTo } from './src/lib/interview-practice.ts';
 import { hasContext, profileFromPreferences, WORKSPACE_SCHEMA, workspaceParsers, type BootstrapResponse, type SavedWorkspace } from './src/lib/workspace-bootstrap.ts';
 
 function respond(res: ServerResponse, status: number, data: object) {
@@ -25,6 +26,8 @@ export function authorizedWorkspaceRequest(req: IncomingMessage, port: number) {
 export async function bootstrapWorkspace(): Promise<BootstrapResponse> {
   try {
     const saved = await readWorkspace();
+    const bank = parseInterviewBank(saved?.workspace.values[INTERVIEW_KEY]);
+    if (bank && !belongsTo(bank, await readHostWorkspaceOwner())) throw Error('Interview workspace ownership conflict');
     if (saved) return { managed: true, ...saved, state: hasContext(saved.workspace.values) ? 'READY' : 'NEEDS_CONTEXT', message: 'Your private workspace is saved on this device.' };
     const profile = profileFromPreferences((await readPreferences()).preferences);
     const workspace: SavedWorkspace = { schema: WORKSPACE_SCHEMA, values: { [PROFILE_KEY]: profile } };
@@ -88,6 +91,8 @@ export function createWorkspaceControlPlugin({ servePreview = false } = {}): Plu
         const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (payload.expectedRevision !== null && !/^[a-f0-9]{64}$/.test(payload.expectedRevision)) throw new Error('invalid');
         if (payload.recoverInvalid !== undefined && typeof payload.recoverInvalid !== 'boolean') throw new Error('invalid');
+        const bank = parseInterviewBank(payload.workspace?.values?.[INTERVIEW_KEY]);
+        if (bank && !belongsTo(bank, await readHostWorkspaceOwner())) return respond(res, 409, { error: 'interview_workspace_owner_mismatch' });
         if (payload.browserArchive !== undefined) {
           const archive = payload.browserArchive;
           if (!archive || typeof archive !== 'object' || Array.isArray(archive) || Object.entries(archive).some(([key, value]) => !Object.hasOwn(workspaceParsers, key) || value !== null && typeof value !== 'string')) throw new Error('invalid archive');

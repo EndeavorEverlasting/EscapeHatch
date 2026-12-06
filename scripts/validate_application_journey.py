@@ -13,7 +13,7 @@ REQUIRED = (
     "AUTH_HANDOFF", "AUTH_RECHECK", "FORM_PREPARATION", "MANUAL_DECISION",
     "FINAL_REVIEW", "RECOVERY",
 )
-PUBLIC_ROUTES = {"/", "/journey", "/sources", "/profile", "/answers", "/applications", "/materials", "/assist"}
+PUBLIC_ROUTES = {"/", "/journey", "/sources", "/profile", "/answers", "/applications", "/materials", "/assist", "/interview"}
 OPERATOR_SCENES = {"INSTALL_APPROVAL", "AUTH_HANDOFF", "MANUAL_DECISION", "FINAL_REVIEW"}
 PARENT = "https://github.com/EndeavorEverlasting/EscapeHatch/issues/69"
 class SceneContractError(ValueError):
@@ -54,6 +54,17 @@ def validate(contract: dict, root: Path = ROOT) -> None:
         if scene.get("terminal_submit_automated") is not False:
             raise SceneContractError("automated terminal submit forbidden")
     validate_wayfinding(scenes, contract.get("guide_stops", []), ids)
+    practice = contract.get("interview_practice", {})
+    if (practice.get("schema") != "escapehatch/interview-practice/v1" or
+        practice.get("admission") != "confirmed_installed_workspace_owner" or
+        practice.get("application_effect") != "none" or
+        practice.get("storage_key") != "escape-hatch-interview-practice-v1" or
+        [s.get("id") for s in practice.get("stages", [])] != ["COLLECT", "SELECT", "REHEARSE", "REFLECT"] or
+        "[INTERVIEW_KEY]: parseInterviewBank" not in workspace):
+        raise SceneContractError("interview practice lifecycle or authority drift")
+    interview = (root / "artifacts/escape-hatch/src/components/interview-practice-scene.tsx").read_text(encoding="utf-8")
+    if "registry.interview_practice.stages" not in interview or "belongsTo" not in interview:
+        raise SceneContractError("interview practice scene disconnected")
     decision_scenes = contract.get('opportunity_decision_scenes', [])
     if [(x.get('id'), x.get('next'), x.get('owner')) for x in decision_scenes] != [('MATCH_REVIEW', 'JOB_DESIRE', 'opportunity-fit'), ('JOB_DESIRE', 'APPLICATION_DECISION', 'opportunityDecision.jobDesire'), ('APPLICATION_DECISION', 'PREREQUISITES', 'opportunityDecision.applicationDecision')]:
         raise SceneContractError('opportunity decision scene ownership or order drift')

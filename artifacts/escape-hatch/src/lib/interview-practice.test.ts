@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { belongsTo, buildPracticeQuestions, currentAccolades, emptyInterviewBank, parseInterviewBank, recordPracticeAttempt, saveAccolade } from './interview-practice.ts';
+const owner = { ownerId: '10000000-0000-4000-8000-000000000001', workspaceId: '10000000-0000-4000-8000-000000000002' };
+const other = { ...owner, workspaceId: '10000000-0000-4000-8000-000000000009' };
+const id = '20000000-0000-4000-8000-000000000001';
+const attempt = '30000000-0000-4000-8000-000000000001';
+const when = '2026-01-01T00:00:00.000Z';
+const draft = { title: 'Test equipment incident', situation: 'A synthetic service failed', task: 'Investigate', action: 'Compared isolated paths', result: 'Identified a dependency', limits: 'No confirmed remediation', tags: ['technical support'], sourceRef: 'fixture' };
+const role = { id: 'test-one', url: 'https://example.invalid/one', company: 'Fixture', role: 'Technical support', jobDescription: 'Investigate service failures' };
+const second = { ...role, id: 'test-two', url: 'https://example.invalid/two', role: 'Project lead' };
+const bank = () => saveAccolade(emptyInterviewBank(owner), owner, draft, id, when);
+test('same evolving bank supplies role-specific and reusable story questions across opportunities', () => {
+  const a = bank(); const q1 = buildPracticeQuestions(a, role); const q2 = buildPracticeQuestions(a, second);
+  assert.equal(q1.filter(q => q.kind === 'role').length, 3);
+  assert.equal(q1.find(q => q.kind === 'accolade')?.accoladeId, id);
+  assert.equal(q2.find(q => q.kind === 'accolade')?.accoladeId, id);
+  assert.notEqual(q1[0].id, q2[0].id);
+  assert.equal(buildPracticeQuestions(a, null).filter(q => q.kind === 'accolade').length, 1);
+});
+test('revision correction retains prior practice evidence and changes current story identity', () => {
+  const a = bank(); const q = buildPracticeQuestions(a, role).find(q => q.kind === 'accolade')!;
+  const saved = recordPracticeAttempt(a, owner, role, q, 'I found the dependency.', ['action', 'limits'], 'Explain result', attempt, when);
+  const revised = saveAccolade(saved, owner, { ...draft, result: 'Documented the dependency' }, id, when);
+  assert.equal(currentAccolades(revised)[0].revision, 2);
+  assert.equal(revised.attempts[0].question.revision, 1);
+  assert.equal(revised.accolades[0].result, draft.result);
+  assert.notEqual(buildPracticeQuestions(revised, role).find(q => q.kind === 'accolade')!.id, q.id);
+  assert.deepEqual(parseInterviewBank(JSON.parse(JSON.stringify(revised))), revised);
+  assert.throws(() => recordPracticeAttempt(revised, owner, role, q, 'stale', [], '', '30000000-0000-4000-8000-000000000002', when));
+});
+test('owner mismatch, cross-job answers, duplicate attempt IDs and invalid evidence fail closed', () => {
+  const a = bank(); const q = buildPracticeQuestions(a, role)[0];
+  assert.equal(belongsTo(a, other), false);
+  assert.throws(() => saveAccolade(a, other, draft, id, when));
+  assert.throws(() => recordPracticeAttempt(a, other, role, q, 'answer', [], '', attempt, when));
+  assert.throws(() => recordPracticeAttempt(a, owner, second, q, 'answer', [], '', attempt, when));
+  const saved = recordPracticeAttempt(a, owner, role, q, 'answer', [], '', attempt, when);
+  assert.throws(() => recordPracticeAttempt(saved, owner, role, q, 'answer', [], '', attempt, when));
+  assert.equal(parseInterviewBank({ ...a, accolades: [{ ...a.accolades[0], evidence: 'verified' }] }), null);
+  assert.equal(parseInterviewBank({ ...a, accolades: [{ ...a.accolades[0], revision: 2 }] }), null);
+  assert.equal(parseInterviewBank({ ...a, accolades: [{ ...a.accolades[0], limits: '' }] }), null);
+});
+test('changed posting identity cannot reuse stale question, role sorting never excludes stories', () => {
+  const a = saveAccolade(bank(), owner, { ...draft, title: 'Mentoring', tags: ['leadership'] }, '20000000-0000-4000-8000-000000000002', when);
+  const q = buildPracticeQuestions(a, role);
+  assert.equal(q.filter(item => item.kind === 'accolade').length, 2);
+  assert.equal(q.find(item => item.kind === 'accolade')!.accoladeId, id);
+  assert.throws(() => recordPracticeAttempt(a, owner, { ...role, url: second.url }, q[0], 'stale', [], '', attempt, when));
+});

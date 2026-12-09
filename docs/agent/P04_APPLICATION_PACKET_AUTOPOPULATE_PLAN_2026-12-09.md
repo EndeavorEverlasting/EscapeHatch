@@ -23,19 +23,19 @@ Repository: EscapeHatch; dedicated plan/application-packet-autopopulate-2026-12-
 - Use approved LanguageEngine profile and Career Narrative positioning as inputs to drafting and semantic review. Reject stock adjectives, keyword stuffing, templated antitheses, invented familiarity and generic closing paragraphs. Require concrete initiative, technical decisions, context and observed outcomes. Do not claim the language estimator proves semantic truth.
 - Prepare résumé, employer-specific cover letter, and observed form answer map. Clearly label anticipated interview questions separately. For an evaluator-oriented software role, use evidence of actual agent failure, inspection, correction and regression safeguards; do not embellish the example.
 - Apply contracts/career-claim-fidelity.v1.json and contracts/resume-presentation.v1.json, preserving approved originals. Create employer-specific native files in the configured private destination; produce selectable-text PDF and DOCX, verify exact-source revision, extracted text, page fit, no orphan headings, no clipping, contact consistency and export hashes. Preserve versioned source IDs in private metadata.
-- Mark artifacts DRAFT/REVIEW_REQUIRED until review and exact form requirements are satisfied. The operator need not re-enter existing approved source values. Use a single review surface with both documents and the exact opportunity, rather than many prompts.
+- Mark new content DRAFT until automated claim, LanguageEngine voice, layout, PDF/DOCX and provider-readback checks qualify the packet. Do not require operator approval of each draft merely to continue safe preparation or fill sourced non-sensitive fields. The operator need not re-enter existing approved values. Present one final review surface at the actual employer submission boundary.
 
 ## Phase 3 — Idempotent canonical tracker upsert
 
 Use existing source/ledger integration, not a new tracker. Resolve exact original workbook and Applications tab from private settings. Read headers, formula columns, validation options and all relevant opportunity identities; use existing stable ATS key if available, otherwise canonicalize URL and persist an explicit key in the existing supported metadata. Handle same-employer different requisitions independently.
 
-Upsert a single row: employer, title, work arrangement, compensation where observed, source/date, qualitative fit or grounded weighted coverage, exact application link, current résumé source and PDF, cover letter source and PDF, source receipt, next action, priority, application phase and evidence status. Preserve formulas, native validations, previous rows, prior receipts and unrelated user edits. A verified prepared packet may set Resume Ready; Ready to Apply requires reviewed/approved packet; Applied and Submitted require actual approved submission evidence. Deadline unknown stays unknown. Date found, date applied, posting freshness and artifact generation date are separate fields.
+Upsert a single row: employer, title, work arrangement, compensation where observed, source/date, qualitative fit or grounded weighted coverage, exact application link, current résumé source and PDF, cover letter source and PDF, source receipt, next action, priority, application phase and evidence status. Preserve formulas, native validations, previous rows, prior receipts and unrelated user edits. A verified prepared packet may set Resume Ready without a separate human prose-approval gate; Ready to Apply requires deterministic source/output/form-readiness checks rather than a subjective stylistic signoff; Applied and Submitted require actual approved submission evidence. Deadline unknown stays unknown. Date found, date applied, posting freshness and artifact generation date are separate fields.
 
 Transactional recovery: journal a private run keyed by opportunity and source revision; stages SOURCE_RESOLVED, PACKET_WRITTEN, EXPORTS_VERIFIED, TRACKER_VERIFIED, FORM_REVIEW_REQUIRED. If a write succeeds and readback times out, re-resolve exact IDs rather than duplicate. Resume at first unproved gate. Use revision/row checks or compare-and-set semantics for concurrent edits. Persist hashes and provider readbacks, not tokens or personal data in Git. A failed export must not erase a reviewed prior version. Update the ledger only with evidence-supported statuses, and reconcile artifacts if the ledger fails after generation.
 
 ## Phase 4 — Managed application auto-fill
 
-Use existing managed browser, career-state, form taxonomy, answer cache and navigation authority. Hydrate the exact reviewed opportunity packet and reusable approved profile; map actual field labels and types, fill only authorized non-sensitive facts and attach matching files. Do not invent answers to unknown questions. Preserve user edits, handle page transitions and duplicate Submit labels safely, checkpoint recoverable state, and stop at final review. Credentials, CAPTCHA, legal or sensitive attestations and final submit remain operator-controlled under current policy. Confirm successful employer receipt before marking Submitted. Do not use prohibited contact/mail integrations.
+Use existing managed browser, career-state, form taxonomy, answer cache and navigation authority. Hydrate the exact qualified opportunity packet and reusable approved profile; map actual field labels and types, fill only authorized non-sensitive facts and attach matching files. Do not invent answers to unknown questions. Preserve user edits, handle page transitions and duplicate Submit labels safely, checkpoint recoverable state, and stop at final review. Credentials, CAPTCHA, legal or sensitive attestations and final submit remain operator-controlled under current policy. Confirm successful employer receipt before marking Submitted. Do not use prohibited contact/mail integrations.
 
 ## Acceptance and regression matrix
 
@@ -57,3 +57,47 @@ Read current #69, #260, AGENTS.md, docs/APPLICATION_ASSIST_AUTOPILOT_PLAN.md, ha
 Run python scripts/validate_application_autofill_parent.py, python scripts/validate_application_journey.py, python scripts/validate_career_claim_fidelity.py and affected implementation tests. Execute a native host dry run against an authorized live opportunity through final review, then a second ATS archetype, and prove tracker readback and interruption recovery. Record actual results by platform and gate. Parent #69 stays open until its nine conjunctive gates are established. This committed document is not implementation, host execution, or live auto-fill.
 
 NEXT: Implement the intake coordinator and private source/ledger adapter contract under #260; run absence/staleness and idempotent upsert fixtures before managed Gem review.
+
+## Sixth Gear continuation — eradicate redundant judgment gates (2026-12-09)
+
+The correct parent is the applicant's explicit job URL + apply intent, under #69/#260. A handoff is an executable continuation, not a plan for the operator to execute. This scoped strengthening recognizes the difference between **automatable uncertainty** (resolve through provider read, deterministic test, bounded retry, documented fallback) and **authority-bound effects** (real external account/legal/irreversible decision). No rhetorical "human judgment" requirement may substitute for a concrete effect classification.
+
+### Identified gates and deterministic replacements
+
+| Former discretionary checkpoint | Concrete replacement | Operator role |
+| --- | --- | --- |
+| "Cannot find resume or cover letter; what next?" | Resolve private source, auto-generate missing packet and verify destination/readback | None for preparation |
+| "Which of multiple promising follow-ons?" | Select first dependency-ready action in canonical sequence for the exact opportunity; preserve remaining work | None |
+| "Is this prose good enough to draft/export?" | Apply sourced fact/voice/format contracts; regenerate or flag unsupported claim with a typed reason | No per-draft approval |
+| "Should the agent use existing profile/answers?" | Apply already approved, opportunity-scoped non-sensitive fields; verify field semantics and DOM readback | Only genuinely new attestations |
+| "Do we have to ask to sync the tracker?" | Reconcile exact existing row using stable ATS ID; preserve validations/formulas; verify provider row | None for authorized bookkeeping |
+| "Do we need another environment to run tests?" | Run available native tests and record exact runtime; route only unavailable host-exclusive effects | None for admitted tests |
+| "No browser here; send instructions to user" | Publish pinned agent handoff into established MoonWake transport; host recovers admission and attempts safe browser actions | Actual login/MFA if encountered |
+| "Ready to Apply requires a taste-based review" | Qualification = source+claim+layout+export+form checks; human review only at terminal submission | Final Submit stays operator-only |
+| "A green CI status / written plan closes the mission" | Independent proof dimensions and parent nine-gate reconciliation | None until material external action |
+
+**Still protected:** new credential/account permission, payment, legal/EEO/eligibility or medical attestations, CAPTCHA/MFA, uncertain prior submission effects, final terminal Submit, host opt-out/protected desktop, sensitive external actions and privileged policy changes. These are not removable "judgment gates"; they are actual user/security/authority boundaries. Unknown posting status triggers verification, not an invented closed status or arbitrary standstill.
+
+### Executable policy owner
+
+- Versioned classifier: `harness/contracts/application-packet-continuation.v1.json`.
+- Pure Python native runtime: `scripts/application_packet_continuation.py`, with a sanitized observation from the existing private source/ledger bridge.
+- Adversarial regression: `python -m unittest discover -s tests -p test_application_packet_continuation.py -v`.
+- Actual command: `python scripts/application_packet_continuation.py --input PRIVATE_SANITIZED_OBSERVATION.json`.
+- **Selector result is a next-step recommendation, not permission or side-effect proof.** The admitted local agent consumes the action sequence and performs real source reads, document generation, tracker synchronization and managed browser actions, then requalifies provider-observed state. Never pass applicant data, signed URLs, provider tokens, real source IDs or employer session content in tracked fixtures.
+- Acceptance is not the number of gates passed on paper; it is at least one genuine application packet-to-browser-review round-trip with provider readbacks, then the second ATS archetype for generalization. The canonical parent #69 stays open until all nine applicable proofs hold.
+
+### Provenance / authority / dependency separation
+
+- **Source truth:** Private Google Drive career bank and approved artifacts, exact file revisions and provider readback; the public repository stores contract schemas and synthetic regressions only.
+- **Opportunity truth:** Exact employer-owned ATS key, dated URL observation and application field inventory, refreshed at consumption.
+- **Source implementation truth:** Current EscapeHatch branch and commit, plus exact content SHA; branch presence is not merge.
+- **Runtime truth:** The current conversation's Python test execution qualifies its scoped selector behavior, not automatic host execution. Local agent must verify actual Windows/WSL/browser admission and run version-pinned checks.
+- **Authority:** Explicit user intent authorizes preparation and authorized ledger writes; this classifier or handoff grants no worker permission, credentials, merge right or external Submit permission.
+- **Provider effects:** Drive write/readback, tracker row readback, browser upload/field observation and ATS submission receipt are separate statuses.
+
+### Successor first instruction
+
+Recover current #260 and #69, exact branch/head, source bridge, previous unsubmitted application row and private job packet by stable opportunity identity. Run selector and native tests; for each emitted safe action execute it, capture durable proof, update the private ledger, then re-run the selector. Continue across available safe lanes even if the browser host is unavailable. Stop only at a typed operator-only effect or genuine unavailable provider permission. Publish exact-head changes through the repo's normal one-writer/PR path; do not equate publication with the approved browser session actually consuming the handoff.
+
+**Current proof ceiling for this amendment:** provider-committed contract and code, native sandbox tests for the selector, no claimed host dispatch, full product integration or ATS submission.

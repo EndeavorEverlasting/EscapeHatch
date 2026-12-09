@@ -63,6 +63,9 @@ def decide(doc: Any) -> dict:
         action("VERIFY_POSTING", "Inspect the exact ATS posting and dated availability; unknown is not closed.")
     if doc["source_status"] == "UNAVAILABLE":
         action("RECOVER_PRIVATE_SOURCE", "Reuse the existing authorized private source bridge and approved material; continue independent work without asking for another upload.")
+        if doc["packet_status"] != "VERIFIED":
+            base["state"] = "SOURCE_RECOVERY_PENDING"
+            return base  # No unsourced generation, tracker rewrite, or form advance.
     if doc["packet_status"] != "VERIFIED":
         action("GENERATE_AND_VERIFY_PACKET", "Select sourced accomplishments and LanguageEngine voice, create/refresh role-specific documents, audit claims, export PDF/DOCX and verify provider readback. No preliminary human prose-approval gate.")
     if doc["tracker_status"] != "VERIFIED" or doc["packet_status"] != "VERIFIED":

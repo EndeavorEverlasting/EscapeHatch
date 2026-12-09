@@ -36,6 +36,13 @@ class ContinuationTests(unittest.TestCase):
     def test_private_source_unavailable_does_not_become_upload_demand(self):
         d = dict(BASE, source_status="UNAVAILABLE")
         self.assertEqual(decide(d)['actions'][0]['code'], "RECOVER_PRIVATE_SOURCE")
+        self.assertEqual(decide(d)['state'], "SOURCE_RECOVERY_PENDING")
+        self.assertNotIn("GENERATE_AND_VERIFY_PACKET", [a['code'] for a in decide(d)['actions']])
+        self.assertNotIn("LAUNCH_MANAGED_FORM", [a['code'] for a in decide(d)['actions']])
+
+    def test_verified_packet_can_continue_without_source_redundancy(self):
+        d = dict(BASE, source_status="UNAVAILABLE", packet_status="VERIFIED", tracker_status="VERIFIED", form_status="AVAILABLE")
+        self.assertEqual([a['code'] for a in decide(d)['actions']], ["RECOVER_PRIVATE_SOURCE", "PREFILL_SAFE_FIELDS"])
 
     def test_submitted_no_duplicate(self):
         d = dict(BASE, application_status="SUBMITTED")

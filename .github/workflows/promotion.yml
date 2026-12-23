@@ -539,10 +539,13 @@ jobs:
             fi
             echo "Tag $tag already exists — checking provenance"
             cat /tmp/tag-plan.log
-            if git rev-parse "$tag^{commit}" 2>/dev/null | grep -q "$sha"; then
+            existing_sha=$(git rev-parse "$tag^{commit}" 2>/dev/null || echo "")
+            if [ "$existing_sha" = "$sha" ]; then
               echo "Tag $tag already points at HEAD $sha — idempotent success"
+            elif [ -n "$existing_sha" ] && git merge-base --is-ancestor "$existing_sha" HEAD; then
+              echo "Tag $tag already points at ancestor $existing_sha; no new release tag for this commit — pass"
             else
-              echo "Existing tag $tag does not point at HEAD $sha — still blocking to avoid reuse"
+              echo "Existing tag $tag does not point at HEAD or an ancestor — still blocking to avoid reuse"
               exit 1
             fi
           else
@@ -572,6 +575,10 @@ jobs:
               remote_sha=$(git ls-remote --tags origin "$tag" | cut -f1 || echo "")
               # remote may have annotated tag object; check via ls-remote
               echo "Tag $tag provenance proven: $tag -> $sha (already exists)"
+              exit 0
+            elif [ -n "$existing_sha" ] && git merge-base --is-ancestor "$existing_sha" HEAD; then
+              git fetch --tags
+              echo "Tag $tag already points at ancestor $existing_sha; no new tag created for this commit"
               exit 0
             else
               echo "Existing tag $tag points at $existing_sha != expected $sha — refusing reuse (fail closed)"

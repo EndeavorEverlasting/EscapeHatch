@@ -24,6 +24,12 @@ jobs:
       - name: Validate governance
         run: python scripts/validate_governance.py
 
+      - name: Validate no-AI-pull-request governance
+        run: python scripts/no_pr_governance.py verify
+
+      - name: Test no-AI-pull-request governance guard
+        run: python -m unittest discover -s tests -p 'test_no_pr_governance.py' -v
+
       - name: Validate zero-unmapped feature ontology
         run: python scripts/validate_feature_ontology.py
 

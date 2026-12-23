@@ -34,6 +34,7 @@ do
     cd "$snapshot"
     python scripts/validate_feature_ontology.py --inventory "$snapshot/.feature-ontology-index"
     python scripts/validate_governance.py
+    python scripts/no_pr_governance.py verify
     python scripts/validate_product_version.py
     python scripts/validate_repository_promotion.py
     python scripts/validate_harness.py

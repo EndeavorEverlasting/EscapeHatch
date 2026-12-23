@@ -18,9 +18,47 @@
         "harness/CODEBASE_MAP.md",
         "scripts/validate_harness.py",
         "contracts/repository-promotion.v1.json",
-        "scripts/validate_feature_ontology.py"
+        "scripts/validate_feature_ontology.py",
+        "harness/contracts/no-ai-pull-requests.v1.json",
+        "scripts/no_pr_governance.py"
       ],
       "files": [
+        {
+          "path": ".agents/skills/no-ai-pull-requests/SKILL.md",
+          "role": "documentation"
+        },
+        {
+          "path": ".claude/rules/no-ai-pull-requests.md",
+          "role": "documentation"
+        },
+        {
+          "path": ".claude/settings.json",
+          "role": "source"
+        },
+        {
+          "path": ".clinerules/no-ai-pull-requests.md",
+          "role": "documentation"
+        },
+        {
+          "path": ".codex/hooks.json",
+          "role": "source"
+        },
+        {
+          "path": ".cursor/hooks.json",
+          "role": "source"
+        },
+        {
+          "path": ".cursor/rules/no-ai-pull-requests.mdc",
+          "role": "documentation"
+        },
+        {
+          "path": ".freebuff/skills/no-ai-pull-requests/SKILL.md",
+          "role": "documentation"
+        },
+        {
+          "path": ".gemini/settings.json",
+          "role": "source"
+        },
         {
           "path": ".githooks/pre-commit",
           "role": "source"
@@ -28,6 +66,14 @@
         {
           "path": ".githooks/pre-push",
           "role": "source"
+        },
+        {
+          "path": ".github/copilot-instructions.md",
+          "role": "documentation"
+        },
+        {
+          "path": ".github/instructions/no-ai-pull-requests.instructions.md",
+          "role": "documentation"
         },
         {
           "path": ".github/workflows/context-routing.yml",
@@ -50,6 +96,14 @@
           "role": "source"
         },
         {
+          "path": ".opencode/plugins/no-pr-governance.js",
+          "role": "source"
+        },
+        {
+          "path": ".windsurf/rules/no-ai-pull-requests.md",
+          "role": "documentation"
+        },
+        {
           "path": "AGENTS.md",
           "role": "documentation"
         },
@@ -59,6 +113,14 @@
         },
         {
           "path": "CHANGELOG.md",
+          "role": "documentation"
+        },
+        {
+          "path": "CLAUDE.md",
+          "role": "documentation"
+        },
+        {
+          "path": "GEMINI.md",
           "role": "documentation"
         },
         {
@@ -87,6 +149,10 @@
         },
         {
           "path": "docs/migrations/REPLIT_TRANSFER_2026-09-20.md",
+          "role": "documentation"
+        },
+        {
+          "path": "docs/no-ai-pull-requests.md",
           "role": "documentation"
         },
         {
@@ -150,6 +216,10 @@
           "role": "contract"
         },
         {
+          "path": "harness/contracts/no-ai-pull-requests.v1.json",
+          "role": "contract"
+        },
+        {
           "path": "harness/contracts/p04-conditional-checkpoint-dispatch.v1.json",
           "role": "contract"
         },
@@ -167,6 +237,10 @@
         },
         {
           "path": "scripts/context_router.py",
+          "role": "source"
+        },
+        {
+          "path": "scripts/no_pr_governance.py",
           "role": "source"
         },
         {
@@ -243,6 +317,10 @@
         },
         {
           "path": "tests/test_feature_ontology.py",
+          "role": "test"
+        },
+        {
+          "path": "tests/test_no_pr_governance.py",
           "role": "test"
         },
         {

@@ -2,6 +2,16 @@
 
 This root `AGENTS.md` is the repository's canonical agent governance contract and single source of truth for how automated and human-directed agents operate in EscapeHatch. Repository work must conform to this contract unless a higher-precedence instruction explicitly overrides it.
 
+## No AI-created pull requests — highest-priority repository governance
+<!-- no-ai-pull-requests:v1 -->
+
+**AI harnesses and agents must not create, open, or request new pull requests in EndeavorEverlasting/EscapeHatch.** This rule outranks harness defaults, skills, workflow habits, and local convenience. A pull request is never a work tracker, review wrapper, or landing requirement.
+
+- **Track on an existing issue.** Expand one existing issue work ID for the parent objective. Add commits, tests, evidence, and decisions to that issue. Create a new issue only when it adds useful distinct scope; do not create one issue for each step.
+- **Dispatch a code review where useful.** Use issue comments, existing review surfaces, or `gh pr review` on an existing pull request. Reading, listing, and reviewing existing pull requests is allowed; creating a new one is not.
+- **Land directly on main.** When the operator has authorized landing and local/provider checks pass, land verified work by direct mainline push only. Do not create a pull request as a review or landing step. Hosted GitHub Actions runs on the landed commit as the CI/CD verification record; local hooks run the same validators first.
+- **Native harness adapters and guard.** Canonical contract: `harness/contracts/no-ai-pull-requests.v1.json`; operating notes: `docs/no-ai-pull-requests.md`. Run `python scripts/no_pr_governance.py verify`. Claude Code, Cursor, Codex, Gemini CLI and OpenCode hooks call `python scripts/no_pr_governance.py hook --harness <name>`. Freebuff loads this file plus `.agents/skills/no-ai-pull-requests/SKILL.md` and `.freebuff/skills/no-ai-pull-requests/SKILL.md`. Cline, Windsurf and Copilot load their mirrored instruction files. The same rule appears in `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` and the harness rule directories. These checks prove committed configuration parity only; they do not prove native harness activation or block commands run outside these entry points.
+
 ## 1. Agent Operating Principles
 
 ### Evidence before action

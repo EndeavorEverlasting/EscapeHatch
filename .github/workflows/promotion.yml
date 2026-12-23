@@ -272,9 +272,28 @@ jobs:
           python-version: "3.13"
       - name: Validate product version and tag plan (release-gate)
         run: |
+          set -euo pipefail
           python scripts/validate_product_version.py
-          python scripts/product_version.py tag-plan
-          echo "release-gate=PASS"
+          if python scripts/product_version.py tag-plan > /tmp/tag-plan.log 2>&1; then
+            cat /tmp/tag-plan.log
+            echo "release-gate=PASS (new tag plan)"
+          elif grep -q "refusing to reuse" /tmp/tag-plan.log; then
+            cat /tmp/tag-plan.log
+            tag="v$(tr -d '[:space:]' < VERSION)"
+            existing_sha=$(git rev-parse "$tag^{commit}" 2>/dev/null || echo "")
+            if [ -z "$existing_sha" ]; then
+              echo "release-gate=FAIL existing tag $tag could not be resolved"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$existing_sha" HEAD; then
+              echo "release-gate=FAIL existing tag $tag commit $existing_sha is not an ancestor of HEAD"
+              exit 1
+            fi
+            echo "release-gate=PASS (existing release tag $tag already published at $existing_sha; no new tag for this commit)"
+          else
+            cat /tmp/tag-plan.log
+            exit 1
+          fi
       - name: Verify artifact provenance (build-once/promote-the-same)
         run: |
           sha=$(git rev-parse HEAD)

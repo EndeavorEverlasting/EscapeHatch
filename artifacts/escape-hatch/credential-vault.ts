@@ -250,7 +250,9 @@ export async function inspectAccountCredentialForm(page: Page) {
   }
   const terms = page.locator('input[type="checkbox"][data-automation-id="createAccountCheckbox"]');
   const createAccountTermsVisible = await terms.count() === 1 && await terms.first().isVisible().catch(() => false);
-  const challenge = page.locator('iframe[title*="reCAPTCHA" i], iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], [data-automation-id*="captcha" i], input[data-automation-id="verificationCode"]');
+  // Workday's data-automation-id="noCaptchaWrapper" wraps the normal submit
+  // button and is not a challenge. Detect only real CAPTCHA iframes or OTP inputs.
+  const challenge = page.locator('iframe[title*="reCAPTCHA" i], iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], iframe[src*="turnstile" i], input[data-automation-id="verificationCode"], input[autocomplete="one-time-code"]');
   let challengeVisible = false;
   const challengeCount = await challenge.count();
   for (let i = 0; i < challengeCount; i++) {

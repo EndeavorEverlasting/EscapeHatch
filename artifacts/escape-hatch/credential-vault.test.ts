@@ -99,6 +99,7 @@ test('account credential fill writes only the exact origin password form and lea
         <label>Verify New Password<input data-automation-id="verifyPassword" type="password"></label>
         <input type="checkbox" data-automation-id="createAccountCheckbox">
         <input type="text" data-automation-id="beecatcher">
+        <div data-automation-id="noCaptchaWrapper"><button type="submit" data-automation-id="createAccountSubmitButton">Create Account</button></div>
       </form></main>` }));
     await page.goto(origin + '/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply/applyManually');
     const form = await inspectAccountCredentialForm(page);

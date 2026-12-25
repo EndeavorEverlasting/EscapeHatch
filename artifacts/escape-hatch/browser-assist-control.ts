@@ -51,6 +51,7 @@ import {
   workdayPopulationBlockers,
   type WorkdayActionOutcome,
 } from './workday-profile-population-adapter.ts';
+import { classifyWorkdayLoginHandoff } from './workday-submission-session.ts';
 import { isSubmissionMode, readPreparedSubmissionDisposition, readSubmissionPolicy, saveSubmissionMode } from './application-submission-policy.ts';
 import os from 'node:os';
 import {
@@ -1124,8 +1125,10 @@ export function createManagedBrowserAssistPlugin(): Plugin {
             if (payload.confirmed !== true) return respond(res, 422, { ok: false, error: 'operator_confirmation_required' });
             const scope = documentScope(payload.opportunityId, payload.url);
             const live = new URL(page.url()), launched = new URL(applicationUrl);
+            const loginHandoff = classifyWorkdayLoginHandoff(page.url(), applicationUrl);
             const inScope = live.origin === launched.origin && (live.pathname === launched.pathname ||
-              live.pathname.startsWith(launched.pathname.replace(/\/$/, '') + '/') || live.pathname === trustedReturnPath);
+              live.pathname.startsWith(launched.pathname.replace(/\/$/, '') + '/') || live.pathname === trustedReturnPath ||
+              (loginHandoff.applicable && loginHandoff.bound));
             if (!opportunityId || scope.opportunityId !== opportunityId || scope.url !== launched.href || !inScope) {
               return respond(res, 409, { ok: false, error: 'credential_scope_mismatch' });
             }

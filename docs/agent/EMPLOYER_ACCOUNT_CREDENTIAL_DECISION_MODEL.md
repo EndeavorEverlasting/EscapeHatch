@@ -49,6 +49,10 @@ Every hold stops the lifecycle before a password is generated, stored or filled.
 - **Fill rule:** only empty, visible, enabled email (`data-automation-id="email"`) and password fields on the exact bound origin. The bot trap (`beecatcher`) is never touched. Existing values are never overwritten.
 - **Consent:** the account-creation terms checkbox is clicked only with an explicit operator-authorized flag for that run.
 
+## Session-expiry sign-in handoff (Workday BetMGM, 2026-12-25)
+
+After a Submit on an expired employer session, Workday can show the exact bound sign-in route with a redirect into the bound application or its confirmation path. The existing account gate may fill the empty email and password fields on that exact route from the operator vault. The operator completes Sign In. A login redirect is never submission proof: the listener stays `BLOCKED`, no receipt is written, and signed-in account state decides whether to repopulate a draft or reconcile an existing submission. See [`WORKDAY_BETMGM_SESSION_EXPIRY_AND_SUBMIT_RECOVERY_2026-12-25.md`](WORKDAY_BETMGM_SESSION_EXPIRY_AND_SUBMIT_RECOVERY_2026-12-25.md).
+
 ## After the gate
 
 The lifecycle does not submit the job application. After the account gate, the normal application steps continue: fill approved profile fields, attach reviewed documents, advance through Workday steps, and stop at the final Review step for the operator. Final Submit stays operator-only.

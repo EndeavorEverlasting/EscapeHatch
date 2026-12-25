@@ -1189,6 +1189,18 @@
           "role": "source"
         },
         {
+          "path": "artifacts/escape-hatch/credential-vault.test.ts",
+          "role": "test"
+        },
+        {
+          "path": "artifacts/escape-hatch/credential-vault.ts",
+          "role": "source"
+        },
+        {
+          "path": "artifacts/escape-hatch/employer-account-lifecycle.ts",
+          "role": "source"
+        },
+        {
           "path": "artifacts/escape-hatch/employer-verification-recovery.test.ts",
           "role": "test"
         },
@@ -1334,6 +1346,14 @@
         },
         {
           "path": "docs/MANAGED_BROWSER_ASSIST.md",
+          "role": "documentation"
+        },
+        {
+          "path": "docs/STRANGLER_PATTERN.md",
+          "role": "documentation"
+        },
+        {
+          "path": "docs/agent/EMPLOYER_ACCOUNT_CREDENTIAL_DECISION_MODEL.md",
           "role": "documentation"
         },
         {

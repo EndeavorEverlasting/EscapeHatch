@@ -14,6 +14,8 @@ import {
 } from './resume-selection-store.ts';
 import { readReviewedRoleAnswers } from './managed-answer-memory.ts';
 import { ManagedListeners, submissionAdapter } from './managed-listeners.ts';
+import { decideEmployerAccountGate } from './employer-account-lifecycle.ts';
+import { ensureEmployerCredential, employerCredentialExists, inspectAccountCredentialForm, fillEmployerAccountCredential } from './credential-vault.ts';
 import { LeverAttemptReceipts, type LeverResumeEvidence } from './lever-attempt-receipts.ts';
 import { isLeverApplicationForm, leverApplicationKey, savedLeverApplicationKey } from './src/lib/application-puzzle.ts';
 import { enqueueSubmissionSync, retrySubmissionSync, readSubmissionSyncStatus, startSubmissionSync } from './tracker-writeback.ts';
@@ -1109,6 +1111,39 @@ export function createManagedBrowserAssistPlugin(): Plugin {
             return respond(res, 200, { ok: true, listeners: await ManagedListeners.prototype.refresh.call(listeners) });
           }
           if (url.pathname === PREFIX + '/questions') return respond(res, 200, { ok: true, questions: await listeners.catalog(page) });
+          if (url.pathname === PREFIX + '/credentials/ensure') {
+            // Password-manager-agnostic account gate. Deterministic decision model,
+            // exact bound application scope, operator-confirmed. Secrets stay local.
+            if (payload.confirmed !== true) return respond(res, 422, { ok: false, error: 'operator_confirmation_required' });
+            const scope = documentScope(payload.opportunityId, payload.url);
+            const live = new URL(page.url()), launched = new URL(applicationUrl);
+            const inScope = live.origin === launched.origin && (live.pathname === launched.pathname ||
+              live.pathname.startsWith(launched.pathname.replace(/\/$/, '') + '/') || live.pathname === trustedReturnPath);
+            if (!opportunityId || scope.opportunityId !== opportunityId || scope.url !== launched.href || !inScope) {
+              return respond(res, 409, { ok: false, error: 'credential_scope_mismatch' });
+            }
+            const preferences = await readPreferences();
+            const accountEmail = String(preferences.preferences['identity.email']?.value || '').trim();
+            const form = await inspectAccountCredentialForm(page);
+            const decision = decideEmployerAccountGate({
+              operatorAuthorized: true, applicationBound: true, boundOrigin: launched.origin, pageOrigin: live.origin,
+              accountEmail, createAccount: form.createAccountTermsVisible, createAccountTermsVisible: form.createAccountTermsVisible,
+              operatorAuthorizedAccountTerms: payload.confirmAccountTerms === true,
+              passwordManagerAvailable: false, passwordManagerProvider: typeof payload.passwordManager === 'string' ? payload.passwordManager.slice(0, 60) : undefined,
+              vaultCredentialExists: await employerCredentialExists(undefined, launched.origin, accountEmail),
+              visiblePasswordInputs: form.visiblePasswordInputs, emptyPasswordInputs: form.emptyPasswordInputs,
+              challengeVisible: form.challengeVisible,
+            });
+            const hold = decision.find(step => step.step === 'HOLD');
+            if (hold && hold.step === 'HOLD') return respond(res, 409, { ok: false, error: 'account_gate_hold', code: hold.code, decision });
+            if (!decision.some(step => step.step === 'ENSURE_VAULT_CREDENTIAL')) {
+              return respond(res, 409, { ok: false, error: 'operator_password_manager_required', decision });
+            }
+            const credential = await ensureEmployerCredential({ origin: launched.origin, account: accountEmail,
+              label: typeof payload.employerName === 'string' ? payload.employerName.slice(0, 80) : '' });
+            const filled = await fillEmployerAccountCredential(page, { origin: launched.origin, accountEmail, password: credential.password });
+            return respond(res, 200, { ok: true, created: credential.created, filled, decision, value: 'redacted' });
+          }
           if ([PREFIX + '/attach', PREFIX + '/prepare'].includes(url.pathname)) {
             const scope = documentScope(payload.opportunityId, payload.url);
             const live = new URL(page.url()), launched = new URL(applicationUrl);

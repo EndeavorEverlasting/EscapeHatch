@@ -150,7 +150,8 @@ export function planSubmissionWrite(snapshot: TrackerSnapshot, receipt: Submissi
         'research', 'resume ready', 'review required', 'verify submission', 'not started', 'draft'].includes(statusValue))) throw new Error('CONFLICT');
   const parts = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(receipt.observedAt));
   const get = (type: string) => parts.find(item => item.type === type)!.value;
-  const day = `${get('year')}-${get('month')}-${get('day')}`;
+  // Operator evidence carries the employer-account Date Submitted; listener receipts use observation time.
+  const day = receipt.operatorEvidence?.submittedDate ?? `${get('year')}-${get('month')}-${get('day')}`;
   const quoted = "'" + snapshot.sheetName.replace(/'/g, "''") + "'!";
   const update = (column: number, value: string | boolean | number) => ({ range: quoted + sheetColumnLetter(column) + row.sheetRow, values: [[value]] });
   const appliedValue = rawApplied === false ? true : rawApplied === '☐' ? '☑' :

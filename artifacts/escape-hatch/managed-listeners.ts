@@ -7,13 +7,13 @@ import { updatePreferences } from './preference-file.ts';
 import { installAnswerMemory, mergeCapturedAnswer, mergeQuestionCatalog, readReviewedAnswerSnapshot, scanQuestionCatalog } from './managed-answer-memory.ts';
 import { syncReviewedApplicationAnswers } from './reviewed-application-answers.ts';
 import { installManagedSubmissionObserver, type LeverAttemptEvent, type ManagedSubmissionReceipt } from './managed-submission-observer.ts';
-import { parseSubmissionEvidence } from './src/lib/submission-reconciliation.ts';
+import { parseSubmissionEvidence, type SubmissionEvidence } from './src/lib/submission-reconciliation.ts';
 import { userDataRoot, legacyPrivateRoots } from './user-data.ts';
 
 export type ListenerScope = { opportunityId: string; applicationUrl: string; opportunityUrl?: string; employerName: string };
 export const submissionReceiptFile = () => path.join(userDataRoot(), 'managed-submission-receipts.json');
 
-export async function readSubmissionReceipts(file = submissionReceiptFile()): Promise<ManagedSubmissionReceipt[]> {
+export async function readSubmissionReceipts(file = submissionReceiptFile()): Promise<SubmissionEvidence[]> {
   try {
     if ((await fs.stat(file)).size > 2 * 1024 * 1024) throw new Error('Receipt store oversized.');
     const bytes = await fs.readFile(file);
@@ -29,10 +29,58 @@ export async function readSubmissionReceipts(file = submissionReceiptFile()): Pr
   }
 }
 
+/**
+ * Append one evidence receipt without modifying any existing receipt object.
+ * Used by the operator-evidence reconcile step; keeps old receipts and their
+ * extra provenance fields intact. Idempotent for an identical attempt id.
+ */
+export async function appendSubmissionReceiptFile(file: string, input: unknown): Promise<{ added: boolean; receipt: SubmissionEvidence }> {
+  const receipt = parseSubmissionEvidence(input);
+  if (!receipt) throw new Error('INVALID_RECEIPT');
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const lock = new DatabaseSync(file + '.lock.sqlite');
+  let acquired = false;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try { lock.exec('PRAGMA busy_timeout=0; BEGIN IMMEDIATE'); acquired = true; break; }
+    catch (error) {
+      if (attempt === 19 || !/busy|locked/i.test(String(error))) { lock.close(); throw new Error('Submission receipt store busy; recovery review required.'); }
+      await new Promise(resolve => setTimeout(resolve, 30 * (attempt + 1)));
+    }
+  }
+  if (!acquired) { lock.close(); throw new Error('Submission receipt store busy; recovery review required.'); }
+  const temporary = file + '.' + randomUUID() + '.tmp';
+  try {
+    let current: unknown[] = [];
+    try {
+      if ((await fs.stat(file)).size > 2 * 1024 * 1024) throw new Error('Receipt store oversized.');
+      const bytes = await fs.readFile(file);
+      if (bytes.length > 2 * 1024 * 1024) throw new Error('Receipt store oversized.');
+      const data = JSON.parse(bytes.toString('utf8'));
+      if (!Array.isArray(data) || data.length > 1000 || data.some(value => !parseSubmissionEvidence(value))) throw new Error('Invalid receipt store');
+      current = data;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    const existingRaw = current.find(value => parseSubmissionEvidence(value)?.attemptId === receipt.attemptId);
+    if (existingRaw !== undefined) {
+      const existing = parseSubmissionEvidence(existingRaw)!;
+      if (JSON.stringify(existing) !== JSON.stringify(receipt)) throw new Error('RECEIPT_CONFLICT');
+      return { added: false, receipt: existing };
+    }
+    if (current.length >= 1000) throw new Error('Submission receipt archive full.');
+    await fs.writeFile(temporary, JSON.stringify([...current, receipt]), { flag: 'wx', mode: 0o600 });
+    await fs.rename(temporary, file);
+    return { added: true, receipt };
+  } finally {
+    try { await fs.rm(temporary, { force: true }); }
+    finally { try { lock.exec('ROLLBACK'); } finally { lock.close(); } }
+  }
+}
+
 /** Recover receipts without moving legacy evidence or replacing a newer stable store. */
 export async function migrateSubmissionReceipts(destination = submissionReceiptFile(), roots = legacyPrivateRoots()) {
   try { await fs.access(destination); return; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  const records = new Map<string, ManagedSubmissionReceipt>();
+  const records = new Map<string, SubmissionEvidence>();
   for (const root of [...new Set(roots)]) {
     const file = path.join(root, 'managed-submission-receipts.json');
     if (path.resolve(file) === path.resolve(destination)) continue;
@@ -118,7 +166,7 @@ export function submissionAdapter(applicationUrl: string): SubmissionAdapter {
 export class ManagedListeners {
   // Bump when the submission adapter changes so a hot-reloaded runtime replaces
   // a stale cached collector instead of arming with old selectors.
-  readonly implementationVersion = 9;
+  readonly implementationVersion = 10;
   private leverAttempt: ((event: LeverAttemptEvent) => void) | null = null;
   private page: Page | null = null;
   private stopMemory: (() => Promise<void>) | null = null;

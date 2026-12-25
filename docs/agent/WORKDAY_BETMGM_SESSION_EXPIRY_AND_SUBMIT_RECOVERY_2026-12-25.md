@@ -47,7 +47,7 @@ Everything else is `HOLD` with `LOGIN_REDIRECT_OUT_OF_SCOPE`.
 2. **After sign-in, signed-in application form or draft** → `AUTO_POPULATE_AND_ARM` (`REPOPULATE_DRAFT_AND_ARM`).
    The deterministic profile adapter populates the draft again, the listener is re-bound and `ARMED` only on an in-scope application page with one enabled final Submit control, and the operator presses Submit inside the fresh session window.
 3. **Signed-in account already proves submission** → `RECONCILE_EXISTING_SUBMISSION` (`DO_NOT_RESUBMIT`).
-   Never populate or submit again. Reconcile the existing submission evidence.
+   Never populate or submit again. Record the verified employer-account evidence through the operator-evidence reconcile step (`WORKDAY_OPERATOR_EVIDENCE_RECONCILIATION_DECISION_MODEL_2026-12-25.md`), which appends a distinct receipt and lets the existing tracker sync update the row without deleting old receipts.
 4. **Confirmation page after sign-in without same-session attempt evidence** → `VERIFY_ACCOUNT_STATE` (`CONFIRMATION_UNVERIFIED_AFTER_LOGIN`).
    A post-login confirmation alone is not a same-session receipt. Verify the account/job state first.
 5. **Unknown page or unsafe redirect** → `HOLD`.

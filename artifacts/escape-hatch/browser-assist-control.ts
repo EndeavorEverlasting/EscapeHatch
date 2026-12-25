@@ -13,7 +13,7 @@ import {
   indeedSlotIdForUrl,
 } from './resume-selection-store.ts';
 import { readReviewedRoleAnswers } from './managed-answer-memory.ts';
-import { ManagedListeners, submissionAdapter } from './managed-listeners.ts';
+import { ManagedListeners, submissionAdapter, appendSubmissionReceiptFile, readSubmissionReceipts, submissionReceiptFile } from './managed-listeners.ts';
 import { decideEmployerAccountGate } from './employer-account-lifecycle.ts';
 import { ensureEmployerCredential, employerCredentialExists, inspectAccountCredentialForm, fillEmployerAccountCredential } from './credential-vault.ts';
 import { LeverAttemptReceipts, type LeverResumeEvidence } from './lever-attempt-receipts.ts';
@@ -52,6 +52,7 @@ import {
   type WorkdayActionOutcome,
 } from './workday-profile-population-adapter.ts';
 import { classifyWorkdayLoginHandoff } from './workday-submission-session.ts';
+import { decideWorkdayOperatorEvidence, buildWorkdayOperatorEvidenceReceipt, inspectWorkdayAccountEvidence } from './workday-operator-evidence.ts';
 import { isSubmissionMode, readPreparedSubmissionDisposition, readSubmissionPolicy, saveSubmissionMode } from './application-submission-policy.ts';
 import os from 'node:os';
 import {
@@ -521,7 +522,7 @@ export function createManagedBrowserAssistPlugin(): Plugin {
   // An installed upgrade may retain an old listener object in Vite's cache.
   // Replace observation handles only; never close or navigate employer tabs.
   const previousListeners = cache.listeners;
-  const listeners = previousListeners.implementationVersion === 9 ? previousListeners : new ManagedListeners(undefined, undefined, enqueueSubmissionSync);
+  const listeners = previousListeners.implementationVersion === 10 ? previousListeners : new ManagedListeners(undefined, undefined, enqueueSubmissionSync);
   // Older cached listeners and synthetic middleware fixtures may predate dispose().
   // Preserve the employer tab; replace obsolete handles without invoking an absent method.
   // A new listener starts unarmed and requires exact-application binding before Submit.
@@ -740,6 +741,50 @@ export function createManagedBrowserAssistPlugin(): Plugin {
             if (!Array.isArray(applications) || !applications.some(item => item.id === payload.opportunityId && item.url === payload.url)) return null;
             return leverReceipts.record(requestedLeverJob, leverAction, 'UNCHECKED', code);
           };
+          if (url.pathname === PREFIX + '/submissions/record-verified') {
+            // Operator-evidence reconciliation. Never resubmits, never alters the
+            // employer page, never deletes prior receipts or outbox conflicts.
+            if (payload.confirmed !== true) return respond(res, 422, { ok: false, error: 'operator_confirmation_required' });
+            const current = page;
+            if (!current || current.isClosed()) return respond(res, 409, { ok: false, error: 'launch_browser_first' });
+            if (typeof payload.opportunityId !== 'string' || !payload.opportunityId || payload.opportunityId.length > 256 ||
+                payload.url !== applicationUrl || payload.opportunityId !== opportunityId) {
+              return respond(res, 409, { ok: false, error: 'opportunity_binding_mismatch' });
+            }
+            const workspace = await readWorkspace();
+            const applications = workspace ? parseApplicationsStorage(workspace.workspace.values[APPLICATIONS_KEY] || []) : null;
+            const saved = applications?.find(item => item.id === payload.opportunityId && item.url === payload.url);
+            if (!saved) return respond(res, 409, { ok: false, error: 'saved_opportunity_required' });
+            const liveUrl = current.url();
+            const pageEvidence = await inspectWorkdayAccountEvidence(current, saved.url);
+            const existingForOpportunity = (await readSubmissionReceipts()).filter(item => item.opportunityId === saved.id);
+            const decision = decideWorkdayOperatorEvidence({
+              operatorConfirmed: true,
+              saved: { id: saved.id, url: saved.url, role: saved.role, status: saved.status, reconciliationConflict: saved.reconciliationConflict ?? null },
+              liveUrl, pageEvidence, existingReceipts: existingForOpportunity, now: new Date().toISOString(),
+            });
+            if (!decision.ok) return respond(res, 409, { ok: false, error: 'operator_evidence_hold', code: decision.code, reason: decision.reason });
+            const existing = existingForOpportunity.find(item => item.attemptId === decision.attemptId);
+            const receipt = buildWorkdayOperatorEvidenceReceipt({
+              opportunityId: saved.id, savedUrl: saved.url, evidence: decision.evidence,
+              observedAt: existing?.observedAt ?? new Date().toISOString(),
+            });
+            let appended: { added: boolean; receipt: typeof receipt };
+            try { appended = await appendSubmissionReceiptFile(submissionReceiptFile(), receipt); }
+            catch (error) {
+              if (error instanceof Error && error.message === 'RECEIPT_CONFLICT') {
+                return respond(res, 409, { ok: false, error: 'receipt_conflict', code: 'RECEIPT_CONFLICT' });
+              }
+              throw error;
+            }
+            await enqueueSubmissionSync(receipt);
+            return respond(res, 200, {
+              ok: true, state: 'RECORDED', added: appended.added, receipt: appended.receipt,
+              listeners: await listeners.status(),
+              trackerSync: await readSubmissionSyncStatus(),
+              opportunityTrackerSync: await readSubmissionSyncStatus({ opportunityId: saved.id }),
+            });
+          }
           if (url.pathname === PREFIX + '/submission-sync/retry') return respond(res, 200, { ok: true, trackerSync: await retrySubmissionSync() });
           if (url.pathname === PREFIX + '/talent-community/cognizant/reuse-resume') {
             // A private materials transfer, not a new application or an employer upload.

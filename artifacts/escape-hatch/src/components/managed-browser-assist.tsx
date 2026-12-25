@@ -67,6 +67,7 @@ type ServerResponse = {
   submissionDisposition?: SubmissionDisposition;
   finalActionActivated?: boolean;
   attemptReceipt?: LeverReceipt;
+  added?: boolean;
   receipts?: LeverReceipt[];
   preparation?: PreparationResult;
   preparationState?: PreparationResult['state'] | null;
@@ -423,6 +424,24 @@ export function ManagedBrowserAssist({ profile, setProfile, applications, setApp
       setRecordingMessage(result.listeners?.submission?.reason || 'Check the submission listener status before submitting.');
     } catch (error) { setListenerStatus(undefined); setRecordingMessage(error instanceof Error ? error.message : 'Could not track the existing tab. No submission is assumed.'); }
     finally { setBusy(false); }
+  }
+
+  async function recordVerifiedSubmission() {
+    if (!selectedOpportunityId || !url) return;
+    setBusy(true);
+    try {
+      const result = await request('/submissions/record-verified', { confirmed: true, opportunityId: selectedOpportunityId, url });
+      if (result.trackerSync) setTrackerSync(result.trackerSync);
+      if (result.listeners?.receipts?.length) setApplications(current => reconcileSubmissionReceipts(current, result.listeners!.receipts));
+      setRecordingMessage(result.added === false
+        ? 'Verified submission was already recorded. No duplicate receipt was added.'
+        : 'Verified submission recorded from the signed-in employer account. Tracker synchronization will update the row.');
+    } catch (error) {
+      const code = error instanceof ManagedAssistError ? error.code : '';
+      setRecordingMessage(code === 'operator_evidence_hold'
+        ? 'Could not record the submission: the signed-in employer account does not show this saved job as submitted.'
+        : 'Could not record the verified submission. Check the signed-in employer account and try again.');
+    } finally { setBusy(false); }
   }
 
   async function saveReviewedRoleAnswers() {
@@ -1010,6 +1029,14 @@ export function ManagedBrowserAssist({ profile, setProfile, applications, setApp
             </details>
           )}
           <p className="mt-2 text-sm" role="status">{trackerSync ? `Tracker synchronization: ${trackerSync.state}. Saved receipts: ${trackerSync.synced} synced, ${trackerSync.pending} pending, ${trackerSync.authRequired} need Google authorization, ${trackerSync.conflicts} have conflicts, ${trackerSync.retryRequired} need retry.` : 'External tracker synchronization has not been verified.'}</p>
+          {currentPage?.opportunityId === selectedOpportunityId && currentPage.applicationUrl === url && (
+            <div className="mt-3 rounded-lg border border-border bg-background p-3">
+              <button type="button" className={secondary} disabled={busy || !browserOpen} onClick={() => void recordVerifiedSubmission()}>
+                Record verified submission from employer account
+              </button>
+              <p className="mt-1 text-xs text-muted-foreground">Use this only when the signed-in employer account shows this saved job as submitted. EscapeHatch records the account confirmation as operator evidence and updates the tracker row through the saved receipt sync. It does not resubmit, alter the employer page, or delete old receipts.</p>
+            </div>
+          )}
           <button type="button" className={secondary} disabled={busy} onClick={() => { setBusy(true); void request('/submission-sync/retry', {}).then(result => { setRecordingMessage(''); if (result.trackerSync) setTrackerSync(result.trackerSync); }).catch(() => setRecordingMessage('Tracker sync did not complete. The saved receipt is preserved for retry.')).finally(() => setBusy(false)); }}>Retry tracker synchronization</button>
         </section>
         <div className="mt-4 flex flex-wrap gap-2">

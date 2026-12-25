@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { decideEmployerAccountGate, type AccountGateObservation } from './employer-account-lifecycle.ts';
+import { fillSavedPreferences } from './managed-form.ts';
+import { emptyPreferences } from './src/lib/application-preferences.ts';
 import {
   credentialVaultMetadata, credentialVaultPaths, employerCredentialExists, ensureEmployerCredential,
   fillEmployerAccountCredential, generateEmployerPassword, inspectAccountCredentialForm, isStrongEmployerPassword,
@@ -120,4 +122,20 @@ test('account credential fill writes only the exact origin password form and lea
     else process.env.ESCAPEHATCH_SYNC_KEY_BACKEND = previous;
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test('preference fill skips the Workday beecatcher bot trap and still fills a real website field', async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <label>Website<input id="real-website" type="url"></label>
+      <label>Enter website. This input is for robots only, do not enter if you're human.<input id="trap" data-automation-id="beecatcher" type="text"></label>`);
+    const preferences = emptyPreferences();
+    preferences.preferences['identity.website'] = { scope: 'profile_preference', value: 'https://portfolio.example.test', source: 'user', updated_at: preferences.exported_at };
+    const result = await fillSavedPreferences(page, preferences, 'BetMGM');
+    assert.equal(await page.locator('#real-website').inputValue(), 'https://portfolio.example.test');
+    assert.ok(result.filled.includes('identity.website'));
+    assert.equal(await page.locator('#trap').inputValue(), '');
+  } finally { await browser.close(); }
 });

@@ -88,12 +88,16 @@ async function inspectPreferenceFields(page: Page, employerName = '') {
       if (previous && /label$/i.test(previous.id)) prompts.push(previous.textContent || '');
     }
     const selectWidget = field.closest('.Select');
-    return { type, name: field.name, prompts, readonly: field.readOnly, option: type === 'toggle' ? field.textContent?.trim() || '' : labels.join(' ').trim() || field.value,
+    // Bot-trap honeypot fields (for example Workday data-automation-id="beecatcher")
+    // must never be filled. A filled trap silently blocks the employer form.
+    const honeypot = field.getAttribute('data-automation-id') === 'beecatcher' ||
+      /for robots only|do not enter if you.?re human/i.test(prompts.join(' '));
+    return { type, name: field.name, prompts, readonly: field.readOnly, honeypot, option: type === 'toggle' ? field.textContent?.trim() || '' : labels.join(' ').trim() || field.value,
       role: field.getAttribute('role'), selectWidget: Boolean(selectWidget),
       selectedText: selectWidget?.querySelector('[role="option"][aria-selected="true"]')?.textContent?.trim() || '' };
   })));
   const available = await Promise.all(controls.map(async (control, i) =>
-    !descriptors[i].readonly && ['text', 'email', 'tel', 'url', 'textarea', 'number', 'select', 'radio', 'toggle'].includes(descriptors[i].type) &&
+    !descriptors[i].readonly && !descriptors[i].honeypot && ['text', 'email', 'tel', 'url', 'textarea', 'number', 'select', 'radio', 'toggle'].includes(descriptors[i].type) &&
     await control.isVisible() && await control.isEnabled()));
   const ids = descriptors.map(d => [...new Set(d.prompts.map(prompt => matchQuestion(prompt, employerName)).filter((id): id is string => id !== null))]);
   return { controls, descriptors, available, ids };

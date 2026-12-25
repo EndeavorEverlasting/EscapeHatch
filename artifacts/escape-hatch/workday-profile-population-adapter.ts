@@ -2,9 +2,10 @@
  * Live Workday adapter for the deterministic profile population planner.
  *
  * Converts reviewed EscapeHatch profile records into planner input, classifies
- * the current BetMGM Workday step, and executes only the observed skill-pill
- * action. Missing facts, dates, attestations and final Submit remain holds or
- * operator gates. Nothing here navigates, saves a step, or submits.
+ * the current BetMGM Workday step, and executes supported actions against the
+ * observed Workday controls. Every planned action receives an explicit outcome:
+ * executed or unexecuted with a reason. Nothing here navigates, saves a step,
+ * attests, or submits.
  */
 import type { Page } from '@playwright/test';
 import { parseAssistProfile } from './src/lib/assist-contract.ts';
@@ -14,6 +15,7 @@ import {
   type WorkdayEducationInput,
   type WorkdayExperienceInput,
   type WorkdayOperatorGate,
+  type WorkdayPopulationAction,
   type WorkdayPopulationHold,
   type WorkdayPopulationPlan,
   type WorkdayQuestionInput,
@@ -56,6 +58,14 @@ export type WorkdayPopulationObservation = {
   classificationHold: string | null;
 };
 
+export type WorkdayActionOutcome = {
+  kind: WorkdayPopulationAction['kind'];
+  target: string;
+  status: 'executed' | 'unexecuted';
+  reason?: string;
+  effect?: 'filled' | 'added' | 'toggled';
+};
+
 export type WorkdaySkillExecutionSummary = {
   added: number;
   present: number;
@@ -72,6 +82,8 @@ export type WorkdayPopulationSummary = {
   holds: WorkdayPopulationHold[];
   operatorGates: WorkdayOperatorGate[];
   classificationHold: string | null;
+  executedActions: WorkdayActionOutcome[];
+  unexecutedActions: WorkdayActionOutcome[];
   skillExecution: WorkdaySkillExecutionSummary | null;
 };
 
@@ -260,87 +272,305 @@ export async function planWorkdayProfileForPage(
   return { applicable: true, owned: true, step: classification.step, plan, classificationHold: null };
 }
 
-export function workdayPopulationBlockers(observation: WorkdayPopulationObservation): string[] {
+function actionTarget(action: WorkdayPopulationAction): string {
+  switch (action.kind) {
+    case 'FILL_TEXT':
+    case 'SELECT_CURRENT':
+    case 'FILL_DATE':
+    case 'FILL_LINK':
+      return action.target;
+    case 'ADD_SKILL':
+      return action.pill;
+    case 'ANSWER_REQUIRED_QUESTION':
+      return action.questionKey;
+    case 'UPLOAD_REVIEWED_RESUME':
+      return action.fileName;
+    case 'LEAVE_VOLUNTARY_BLANK':
+      return action.fields.join(',');
+    case 'CHECK_TERMS_ATTESTATION':
+      return 'termsAndConditions';
+    case 'OPERATOR_SUBMIT':
+      return 'submit';
+  }
+}
+
+function executed(action: WorkdayPopulationAction, effect: WorkdayActionOutcome['effect']): WorkdayActionOutcome {
+  return { kind: action.kind, target: actionTarget(action), status: 'executed', effect };
+}
+
+function unexecuted(action: WorkdayPopulationAction, reason: string): WorkdayActionOutcome {
+  return { kind: action.kind, target: actionTarget(action), status: 'unexecuted', reason };
+}
+
+function normalizeDateText(value: string): string {
+  return clean(value)
+    .replace(/\b(?:current\s+value\s+is|current\s+value|value)\b/gi, ' ')
+    .replace(/\b(\d{1,2})\/(\d{4})\b/g, (_, month: string, year: string) => `${Number(month)}/${year}`)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function dateMatches(action: Extract<WorkdayPopulationAction, { kind: 'FILL_DATE' }>, currentText: string): boolean {
+  const current = normalizeDateText(currentText);
+  if (!current) return false;
+  if (/^(?:experience|education)\[\d+\]\.(?:from|to)$/.test(action.target) && action.target.startsWith('education')) {
+    return new RegExp('(^|\\D)' + action.value + '(\\D|$)').test(current);
+  }
+  const match = /^(\d{2})\/(\d{4})$/.exec(action.value);
+  if (!match) return false;
+  const normalized = `${Number(match[1])}/${match[2]}`;
+  return new RegExp('(^|\\D)' + normalized.replace('/', '\\/') + '(\\D|$)').test(current);
+}
+
+async function executeSkillAction(
+  page: Page,
+  action: Extract<WorkdayPopulationAction, { kind: 'ADD_SKILL' }>,
+): Promise<WorkdayActionOutcome> {
+  const input = page.locator('[id="skills--skills"]');
+  if (await input.count() !== 1) return unexecuted(action, 'skill_control_not_found');
+  try {
+    const exists = async () => page.evaluate((pill) =>
+      Array.from(document.querySelectorAll('[id^="pill-CANDIDATE_SKILL_ITEM-"]'))
+        .some(element => (element.textContent || '').includes(pill)), action.pill);
+    if (await exists()) return unexecuted(action, 'already_satisfied');
+    await input.click();
+    await input.fill('');
+    await input.pressSequentially(action.query, { delay: 15 });
+    await input.press('Enter');
+    const escaped = action.pill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const name = new RegExp('^\\s*' + escaped + '(?:\\s+not checked)?\\s*$', 'i');
+    const option = page.getByRole('option', { name }).first();
+    const fallback = page.locator('li').filter({ hasText: name }).first();
+    const target = (await option.count()) ? option : fallback;
+    await target.waitFor({ state: 'visible', timeout: 4000 });
+    if (await target.getAttribute('aria-disabled') === 'true') {
+      await input.fill('');
+      return unexecuted(action, 'skill_option_disabled');
+    }
+    await target.click({ timeout: 4000 });
+    await page.waitForTimeout(150);
+    await input.fill('');
+    return await exists() ? executed(action, 'added') : unexecuted(action, 'skill_not_confirmed');
+  } catch {
+    try { await input.fill(''); } catch { /* keep the original failure reason */ }
+    return unexecuted(action, 'skill_execution_error');
+  }
+}
+
+async function fillTextAction(
+  page: Page,
+  action: Extract<WorkdayPopulationAction, { kind: 'FILL_TEXT' }>,
+): Promise<WorkdayActionOutcome> {
+  const experience = /^experience\[(\d+)\]\.(employer|title|location|description)$/.exec(action.target);
+  const education = /^education\[(\d+)\]\.(school|degree|fieldOfStudy|gpa)$/.exec(action.target);
+  if (!experience && !education) return unexecuted(action, 'unsupported_field_target');
+  if (education && education[2] === 'degree') {
+    const locator = page.locator('[id^="education-"][id$="--degree"]').nth(Number(education[1]));
+    if (await locator.count() !== 1) return unexecuted(action, 'field_not_found');
+    const current = clean(await locator.textContent());
+    return current.toLowerCase().includes(action.value.toLowerCase())
+      ? unexecuted(action, 'already_satisfied')
+      : unexecuted(action, 'degree_dropdown_not_executed');
+  }
+  if (education && education[2] === 'fieldOfStudy') {
+    const hasPill = await page.evaluate((value) =>
+      Array.from(document.querySelectorAll('[id^="pill-"]'))
+        .some(element => (element.textContent || '').includes(value)), action.value);
+    return hasPill ? unexecuted(action, 'already_satisfied') : unexecuted(action, 'field_of_study_picker_not_executed');
+  }
+  const index = Number(experience?.[1] ?? education?.[1]);
+  const suffix = experience
+    ? ({ employer: '--companyName', title: '--jobTitle', location: '--location', description: '--roleDescription' } as const)[experience[2] as 'employer' | 'title' | 'location' | 'description']
+    : ({ school: '--schoolName', gpa: '--gradeAverage' } as const)[education![2] as 'school' | 'gpa'];
+  const prefix = experience ? '[id^="workExperience-"][id$="' : '[id^="education-"][id$="';
+  const locator = page.locator(`${prefix}${suffix}"]`).nth(index);
+  if (await locator.count() !== 1) return unexecuted(action, 'field_not_found');
+  const current = clean(await locator.inputValue());
+  if (current === action.value) return unexecuted(action, 'already_satisfied');
+  if (current) return unexecuted(action, 'existing_value_conflict');
+  try {
+    await locator.fill(action.value);
+    const after = clean(await locator.inputValue());
+    return after === action.value ? executed(action, 'filled') : unexecuted(action, 'fill_not_confirmed');
+  } catch { return unexecuted(action, 'fill_failed'); }
+}
+
+async function selectCurrentAction(
+  page: Page,
+  action: Extract<WorkdayPopulationAction, { kind: 'SELECT_CURRENT' }>,
+): Promise<WorkdayActionOutcome> {
+  const match = /^experience\[(\d+)\]\.current$/.exec(action.target);
+  if (!match) return unexecuted(action, 'unsupported_field_target');
+  const locator = page.locator('[id^="workExperience-"][id$="--currentlyWorkHere"]').nth(Number(match[1]));
+  if (await locator.count() !== 1) return unexecuted(action, 'field_not_found');
+  try {
+    const current = await locator.isChecked();
+    if (current === action.current) return unexecuted(action, 'already_satisfied');
+    await locator.click();
+    const after = await locator.isChecked();
+    return after === action.current ? executed(action, 'toggled') : unexecuted(action, 'toggle_not_confirmed');
+  } catch { return unexecuted(action, 'toggle_failed'); }
+}
+
+async function fillDateAction(
+  page: Page,
+  action: Extract<WorkdayPopulationAction, { kind: 'FILL_DATE' }>,
+): Promise<WorkdayActionOutcome> {
+  const experience = /^experience\[(\d+)\]\.(from|to)$/.exec(action.target);
+  const education = /^education\[(\d+)\]\.(from|to)$/.exec(action.target);
+  if (!experience && !education) return unexecuted(action, 'unsupported_field_target');
+  const index = Number(experience?.[1] ?? education?.[1]);
+  const suffix = experience
+    ? (experience[2] === 'from' ? '--startDate' : '--endDate')
+    : (education![2] === 'from' ? '--firstYearAttended' : '--lastYearAttended');
+  const prefix = experience ? '[id^="workExperience-"][id$="' : '[id^="education-"][id$="';
+  const locator = page.locator(`${prefix}${suffix}"]`).nth(index);
+  if (await locator.count() !== 1) return unexecuted(action, 'field_not_found');
+  const current = await locator.textContent();
+  if (dateMatches(action, current || '')) return unexecuted(action, 'already_satisfied');
+  return unexecuted(action, 'date_picker_not_executed');
+}
+
+async function fillLinkAction(
+  page: Page,
+  action: Extract<WorkdayPopulationAction, { kind: 'FILL_LINK' }>,
+  websites: { next: number },
+): Promise<WorkdayActionOutcome> {
+  const locator = action.target === 'linkedin'
+    ? page.locator('[id="socialNetworkAccounts--linkedInAccount"]')
+    : page.locator('[id^="webAddress-"][id$="--url"]').nth(websites.next++);
+  if (await locator.count() !== 1) return unexecuted(action, 'field_not_found');
+  try {
+    const current = clean(await locator.inputValue());
+    if (current === action.value) return unexecuted(action, 'already_satisfied');
+    if (current) return unexecuted(action, 'existing_value_conflict');
+    await locator.fill(action.value);
+    const after = clean(await locator.inputValue());
+    return after === action.value ? executed(action, 'filled') : unexecuted(action, 'fill_not_confirmed');
+  } catch { return unexecuted(action, 'fill_failed'); }
+}
+
+async function executeAction(
+  page: Page,
+  action: WorkdayPopulationAction,
+  websites: { next: number },
+): Promise<WorkdayActionOutcome> {
+  switch (action.kind) {
+    case 'ADD_SKILL': return executeSkillAction(page, action);
+    case 'FILL_TEXT': return fillTextAction(page, action);
+    case 'SELECT_CURRENT': return selectCurrentAction(page, action);
+    case 'FILL_DATE': return fillDateAction(page, action);
+    case 'FILL_LINK': return fillLinkAction(page, action, websites);
+    case 'UPLOAD_REVIEWED_RESUME': return unexecuted(action, 'resume_upload_handled_outside_adapter');
+    case 'ANSWER_REQUIRED_QUESTION': return unexecuted(action, 'question_control_not_mapped');
+    case 'LEAVE_VOLUNTARY_BLANK': return unexecuted(action, 'operator_gate_voluntary_disclosures');
+    case 'CHECK_TERMS_ATTESTATION': return unexecuted(action, 'legal_attestation_requires_operator');
+    case 'OPERATOR_SUBMIT': return unexecuted(action, 'operator_gate_final_submit');
+    default: return unexecuted(action, 'unsupported_action_kind');
+  }
+}
+
+/** Execute every planner action or return an explicit unexecuted outcome with a reason. */
+export async function executeWorkdayProfilePlan(
+  page: Page,
+  plan: WorkdayPopulationPlan,
+): Promise<WorkdayActionOutcome[]> {
+  const websites = { next: 0 };
+  const outcomes: WorkdayActionOutcome[] = [];
+  for (const action of plan.actions) {
+    try {
+      outcomes.push(await executeAction(page, action, websites));
+    } catch {
+      outcomes.push(unexecuted(action, 'execution_error'));
+    }
+  }
+  return outcomes;
+}
+
+const nonBlockingUnexecutedReasons = new Set([
+  'already_satisfied',
+  'resume_upload_handled_outside_adapter',
+  'operator_gate_voluntary_disclosures',
+  'legal_attestation_requires_operator',
+  'operator_gate_final_submit',
+]);
+
+/** Holds, operator gates, and truly unresolved action outcomes. Final Submit is never a prep blocker. */
+export function workdayPopulationBlockers(
+  observation: WorkdayPopulationObservation,
+  outcomes: readonly WorkdayActionOutcome[] = [],
+): string[] {
   const blockers: string[] = [];
   if (observation.classificationHold) blockers.push('workday:' + observation.classificationHold);
   if (observation.plan) {
     for (const hold of observation.plan.holds) {
       blockers.push('workday:' + hold.code + ':' + (hold.field || 'step'));
     }
-    for (const gate of observation.plan.operatorGates) blockers.push('workday_operator_gate:' + gate);
+    for (const gate of observation.plan.operatorGates) {
+      if (gate !== 'FINAL_SUBMIT') blockers.push('workday_operator_gate:' + gate);
+    }
+  }
+  for (const outcome of outcomes) {
+    if (outcome.status !== 'unexecuted' || !outcome.reason || nonBlockingUnexecutedReasons.has(outcome.reason)) continue;
+    blockers.push('workday_unexecuted:' + outcome.kind + ':' + outcome.target + ':' + outcome.reason);
   }
   return [...new Set(blockers)];
 }
 
-/** Execute only ADD_SKILL actions. Existing pills are preserved; no skill is removed or overwritten. */
+/** Skill-only helper retained for callers that only want pill counts. */
 export async function applyWorkdaySkillPlan(
   page: Page,
   plan: WorkdayPopulationPlan,
 ): Promise<WorkdaySkillExecutionSummary> {
   const summary: WorkdaySkillExecutionSummary = { added: 0, present: 0, skipped: 0 };
-  const actions = plan.actions.filter(action => action.kind === 'ADD_SKILL');
-  if (!actions.length) return summary;
-  const input = page.locator('[id="skills--skills"]');
-  if (await input.count() !== 1) {
-    summary.skipped = actions.length;
-    return summary;
-  }
-  for (const action of actions) {
+  for (const action of plan.actions) {
     if (action.kind !== 'ADD_SKILL') continue;
-    try {
-      const exists = async () => page.evaluate((pill) =>
-        Array.from(document.querySelectorAll('[id^="pill-CANDIDATE_SKILL_ITEM-"]'))
-          .some(element => (element.textContent || '').includes(pill)), action.pill);
-      if (await exists()) {
-        summary.present++;
-        continue;
-      }
-      await input.click();
-      await input.fill('');
-      await input.pressSequentially(action.query, { delay: 15 });
-      await input.press('Enter');
-      const escaped = action.pill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const name = new RegExp('^\\s*' + escaped + '(?:\\s+not checked)?\\s*$', 'i');
-      const option = page.getByRole('option', { name }).first();
-      const fallback = page.locator('li').filter({ hasText: name }).first();
-      const target = (await option.count()) ? option : fallback;
-      await target.waitFor({ state: 'visible', timeout: 4000 });
-      if (await target.getAttribute('aria-disabled') === 'true') {
-        summary.skipped++;
-        await input.fill('');
-        continue;
-      }
-      await target.click({ timeout: 4000 });
-      await page.waitForTimeout(150);
-      if (await exists()) summary.added++;
-      else summary.skipped++;
-      await input.fill('');
-    } catch {
-      summary.skipped++;
-      try { await input.fill(''); } catch { /* keep the original failure count */ }
-    }
+    const outcome = await executeSkillAction(page, action);
+    if (outcome.status === 'executed') summary.added++;
+    else if (outcome.reason === 'already_satisfied') summary.present++;
+    else summary.skipped++;
+  }
+  return summary;
+}
+
+function skillSummaryFromOutcomes(outcomes: readonly WorkdayActionOutcome[]): WorkdaySkillExecutionSummary {
+  const summary: WorkdaySkillExecutionSummary = { added: 0, present: 0, skipped: 0 };
+  for (const outcome of outcomes) {
+    if (outcome.kind !== 'ADD_SKILL') continue;
+    if (outcome.status === 'executed') summary.added++;
+    else if (outcome.reason === 'already_satisfied') summary.present++;
+    else summary.skipped++;
   }
   return summary;
 }
 
 export function summarizeWorkdayPopulation(
   observation: WorkdayPopulationObservation,
-  skillExecution: WorkdaySkillExecutionSummary | null = null,
+  actionOutcomes: readonly WorkdayActionOutcome[] = [],
 ): WorkdayPopulationSummary {
   const actionKinds: Record<string, number> = {};
-  for (const action of observation.plan?.actions ?? []) {
-    actionKinds[action.kind] = (actionKinds[action.kind] ?? 0) + 1;
-  }
+  const actions = observation.plan?.actions ?? [];
+  for (const action of actions) actionKinds[action.kind] = (actionKinds[action.kind] ?? 0) + 1;
+  const outcomes = actionOutcomes.length
+    ? [...actionOutcomes]
+    : actions.map(action => unexecuted(action, 'not_attempted'));
   return {
     applicable: observation.applicable,
     owned: observation.owned,
     step: observation.step,
     blocked: observation.plan ? observation.plan.blocked : Boolean(observation.classificationHold),
-    actionCount: observation.plan?.actions.length ?? 0,
+    actionCount: actions.length,
     actionKinds,
     holds: observation.plan?.holds ?? [],
     operatorGates: observation.plan?.operatorGates ?? [],
     classificationHold: observation.classificationHold,
-    skillExecution,
+    executedActions: outcomes.filter(outcome => outcome.status === 'executed'),
+    unexecutedActions: outcomes.filter(outcome => outcome.status === 'unexecuted'),
+    skillExecution: summarySkillExecution(outcomes),
   };
+}
+
+function summarySkillExecution(outcomes: readonly WorkdayActionOutcome[]): WorkdaySkillExecutionSummary | null {
+  return outcomes.some(outcome => outcome.kind === 'ADD_SKILL') ? skillSummaryFromOutcomes(outcomes) : null;
 }

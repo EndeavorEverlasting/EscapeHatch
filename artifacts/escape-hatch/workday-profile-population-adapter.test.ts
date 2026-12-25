@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
 import {
   applyWorkdaySkillPlan,
+  executeWorkdayProfilePlan,
   planWorkdayProfileForPage,
   summarizeWorkdayPopulation,
   workdayProfileInputFromSources,
   workdayPopulationBlockers,
+  type WorkdayPopulationObservation,
 } from './workday-profile-population-adapter.ts';
 import { planWorkdayProfilePopulation } from './workday-profile-population.ts';
 
@@ -46,17 +48,8 @@ function syntheticCareerProfile() {
 
 const workdayUrl = 'https://betmgminc.wd5.myworkdayjobs.com/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply/applyManually';
 
-function skillPageHtml() {
-  return `<!doctype html><html><body>
-    <h1>My Experience</h1>
-    <input type="file" aria-label="Resume">
-    <button data-automation-id="bottom-navigation-next-button">Save and Continue</button>
-    <section><h2 id="Skills-section">Skills</h2>
-      <input id="skills--skills" role="combobox" aria-label="Type to Add Skills">
-      <ul id="pills"><li id="pill-CANDIDATE_SKILL_ITEM-1">Python (Programming Language)</li></ul>
-      <ul id="options" role="listbox" hidden></ul>
-    </section>
-    <script>
+function skillScriptHtml() {
+  return `<script>
       const input = document.querySelector('#skills--skills');
       const options = document.querySelector('#options');
       const pills = document.querySelector('#pills');
@@ -86,8 +79,76 @@ function skillPageHtml() {
         options.hidden = true;
         options.innerHTML = '';
       });
-    </script>
+    </script>`;
+}
+
+function skillPageHtml() {
+  return `<!doctype html><html><body>
+    <h1>My Experience</h1>
+    <input type="file" aria-label="Resume">
+    <button data-automation-id="bottom-navigation-next-button">Save and Continue</button>
+    <section><h2 id="Skills-section">Skills</h2>
+      <input id="skills--skills" role="combobox" aria-label="Type to Add Skills">
+      <ul id="pills"><li id="pill-CANDIDATE_SKILL_ITEM-1">Python (Programming Language)</li></ul>
+      <ul id="options" role="listbox" hidden></ul>
+    </section>
+    ${skillScriptHtml()}
   </body></html>`;
+}
+
+function fullExperiencePageHtml() {
+  return `<!doctype html><html><body>
+    <h1>My Experience</h1>
+    <input type="file" aria-label="Resume">
+    <button data-automation-id="bottom-navigation-next-button">Save and Continue</button>
+    <section><h2>Work Experience</h2>
+      <input id="workExperience-101--jobTitle" value="Synthetic Coordinator">
+      <input id="workExperience-101--companyName">
+      <input id="workExperience-101--location">
+      <input type="checkbox" id="workExperience-101--currentlyWorkHere" checked>
+      <div id="workExperience-101--startDate">current value is 1/2026</div>
+      <textarea id="workExperience-101--roleDescription"></textarea>
+    </section>
+    <section><h2>Education</h2>
+      <input id="education-102--schoolName">
+      <button id="education-102--degree">BS</button>
+      <input id="education-102--fieldOfStudy" role="combobox">
+      <ul><li id="pill-EDU-1">Mathematics</li></ul>
+      <div id="education-102--lastYearAttended">current value is 2010</div>
+    </section>
+    <section><h2>Websites</h2><input id="webAddress-103--url"></section>
+    <section><h2>Social</h2><input id="socialNetworkAccounts--linkedInAccount"></section>
+    <section><h2>Skills</h2>
+      <input id="skills--skills" role="combobox" aria-label="Type to Add Skills">
+      <ul id="pills"><li id="pill-CANDIDATE_SKILL_ITEM-1">Python (Programming Language)</li></ul>
+      <ul id="options" role="listbox" hidden></ul>
+    </section>
+    ${skillScriptHtml()}
+  </body></html>`;
+}
+
+function singleExperienceProfile() {
+  return {
+    schema: 'escape-hatch-assist',
+    version: 1,
+    updatedAt: '2026-12-24T00:00:00.000Z',
+    contact: { first_name: 'Synthetic', last_name: 'Applicant', email: 'synthetic@example.test' },
+    links: [{ label: 'Portfolio', url: 'https://synthetic.example.test', provenance }],
+    summary: '',
+    skills: ['Python', 'SQL'],
+    projects: [],
+    experience: [{
+      id: 'exp-1', company: 'Synthetic Employer A', title: 'Synthetic Coordinator',
+      dates: '01/2026 – Present', location: 'Synthetic Metro',
+      bullets: ['Synthetic duty one.', 'Synthetic duty two.'], provenance,
+    }],
+    education: [{
+      id: 'edu-1', institution: 'Synthetic College', credential: 'BS', fieldOfStudy: 'Mathematics',
+      dates: '2016', details: '', provenance,
+    }],
+    proposals: [],
+    selectedExperienceId: 'exp-1',
+  };
 }
 
 test('reviewed career records map to Workday planner input without inventing dates or facts', () => {
@@ -132,7 +193,7 @@ test('absent or unreviewed profile data stays absent and produces explicit plann
   assert.deepEqual(plan.actions, [{ kind: 'FILL_LINK', target: 'linkedin', value: 'https://www.linkedin.com/in/synthetic-profile' }]);
 });
 
-test('page planning classifies My Experience and executes only skill-pill actions idempotently', async () => {
+test('page planning accounts for every My Experience action with executed or unexecuted outcomes', async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   const context = await browser.newContext();
   try {
@@ -149,18 +210,140 @@ test('page planning classifies My Experience and executes only skill-pill action
     assert.equal(observation.owned, true);
     assert.equal(observation.step, 'MY_EXPERIENCE');
     assert.ok(observation.plan);
-    const execution = await applyWorkdaySkillPlan(page, observation.plan!);
-    assert.deepEqual(execution, { added: 2, present: 1, skipped: 0 });
+    const outcomes = await executeWorkdayProfilePlan(page, observation.plan!);
+    assert.equal(outcomes.length, observation.plan!.actions.length);
+    assert.equal(outcomes.every(outcome =>
+      outcome.status === 'executed' || (outcome.status === 'unexecuted' && Boolean(outcome.reason))), true);
+    const skills = outcomes.filter(outcome => outcome.kind === 'ADD_SKILL');
+    assert.deepEqual(skills.map(outcome => [outcome.target, outcome.status, outcome.reason ?? outcome.effect]), [
+      ['Python (Programming Language)', 'unexecuted', 'already_satisfied'],
+      ['Structured Query Language (SQL)', 'executed', 'added'],
+      ['JavaScript', 'executed', 'added'],
+    ]);
     assert.equal(await page.locator('[id^="pill-CANDIDATE_SKILL_ITEM-"]').count(), 3);
     const again = await applyWorkdaySkillPlan(page, observation.plan!);
     assert.deepEqual(again, { added: 0, present: 3, skipped: 0 });
-    const blockers = workdayPopulationBlockers(observation);
+    const blockers = workdayPopulationBlockers(observation, outcomes);
     assert.ok(blockers.includes('workday:UNSUPPORTED_SKILL:Unmapped Fictional Skill'));
-    const summary = summarizeWorkdayPopulation(observation, execution);
+    assert.ok(blockers.includes('workday_unexecuted:FILL_TEXT:experience[0].employer:field_not_found'));
+    const summary = summarizeWorkdayPopulation(observation, outcomes);
     assert.equal(summary.blocked, true);
     assert.equal(summary.actionKinds.ADD_SKILL, 3);
+    assert.equal(summary.executedActions.length + summary.unexecutedActions.length, summary.actionCount);
     assert.equal(summary.skillExecution?.added, 2);
+    assert.equal(summary.unexecutedActions.some(outcome => outcome.reason === 'not_attempted'), false);
     assert.equal(JSON.stringify(summary).includes('Synthetic Employer A'), false);
+  } finally { await browser.close(); }
+});
+
+test('full My Experience page fills safe fields and reports unsupported picker actions as unexecuted', async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const context = await browser.newContext();
+  try {
+    await context.route('https://betmgminc.wd5.myworkdayjobs.com/**', route =>
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: fullExperiencePageHtml() }));
+    const page = await context.newPage();
+    await page.goto(workdayUrl);
+    const sources = {
+      careerProfile: singleExperienceProfile(),
+      profile: { linkedin_url: 'https://www.linkedin.com/in/synthetic-profile' },
+      resume: { fileName: 'synthetic-resume.pdf', approved: true, reviewed: true },
+    };
+    const observation = await planWorkdayProfileForPage(page, sources);
+    assert.equal(observation.step, 'MY_EXPERIENCE');
+    const plan = observation.plan!;
+    const outcomes = await executeWorkdayProfilePlan(page, plan);
+    assert.equal(outcomes.length, plan.actions.length);
+    assert.equal(outcomes.every(outcome =>
+      outcome.status === 'executed' || (outcome.status === 'unexecuted' && Boolean(outcome.reason))), true);
+    const find = (kind: string, target: string) => outcomes.find(outcome => outcome.kind === kind && outcome.target === target)!;
+    assert.equal(find('UPLOAD_REVIEWED_RESUME', 'synthetic-resume.pdf').reason, 'resume_upload_handled_outside_adapter');
+    assert.equal(find('FILL_TEXT', 'experience[0].employer').status, 'executed');
+    assert.equal(find('FILL_TEXT', 'experience[0].title').reason, 'already_satisfied');
+    assert.equal(find('FILL_TEXT', 'experience[0].location').status, 'executed');
+    assert.equal(find('FILL_TEXT', 'experience[0].description').status, 'executed');
+    assert.equal(find('FILL_DATE', 'experience[0].from').reason, 'already_satisfied');
+    assert.equal(find('SELECT_CURRENT', 'experience[0].current').reason, 'already_satisfied');
+    assert.equal(find('FILL_TEXT', 'education[0].school').status, 'executed');
+    assert.equal(find('FILL_TEXT', 'education[0].degree').reason, 'already_satisfied');
+    assert.equal(find('FILL_TEXT', 'education[0].fieldOfStudy').reason, 'already_satisfied');
+    assert.equal(find('FILL_DATE', 'education[0].to').reason, 'date_picker_not_executed');
+    assert.equal(find('ADD_SKILL', 'Python (Programming Language)').reason, 'already_satisfied');
+    assert.equal(find('ADD_SKILL', 'Structured Query Language (SQL)').status, 'executed');
+    assert.equal(find('FILL_LINK', 'websites').status, 'executed');
+    assert.equal(find('FILL_LINK', 'linkedin').status, 'executed');
+    assert.equal(await page.locator('#workExperience-101--companyName').inputValue(), 'Synthetic Employer A');
+    assert.equal(await page.locator('#workExperience-101--jobTitle').inputValue(), 'Synthetic Coordinator');
+    assert.equal(await page.locator('#workExperience-101--location').inputValue(), 'Synthetic Metro');
+    assert.equal(await page.locator('#workExperience-101--roleDescription').inputValue(), 'Synthetic duty one. Synthetic duty two.');
+    assert.equal(await page.locator('#workExperience-101--currentlyWorkHere').isChecked(), true);
+    assert.equal(await page.locator('#education-102--schoolName').inputValue(), 'Synthetic College');
+    assert.equal(await page.locator('#webAddress-103--url').inputValue(), 'https://synthetic.example.test');
+    assert.equal(await page.locator('#socialNetworkAccounts--linkedInAccount').inputValue(), 'https://www.linkedin.com/in/synthetic-profile');
+    assert.deepEqual(await page.locator('[id^="pill-CANDIDATE_SKILL_ITEM-"]').allTextContents(), [
+      'Python (Programming Language)', 'Structured Query Language (SQL)',
+    ]);
+    const blockers = workdayPopulationBlockers(observation, outcomes);
+    assert.ok(blockers.includes('workday_unexecuted:FILL_DATE:education[0].to:date_picker_not_executed'));
+    assert.equal(blockers.includes('workday_unexecuted:FILL_DATE:experience[0].from:already_satisfied'), false);
+    assert.equal(blockers.some(blocker => blocker.includes('experience[0].title')), false);
+    const summary = summarizeWorkdayPopulation(observation, outcomes);
+    assert.equal(summary.executedActions.length, 7);
+    assert.equal(summary.unexecutedActions.length, plan.actions.length - 7);
+    assert.equal(summary.executedActions.length + summary.unexecutedActions.length, plan.actions.length);
+  } finally { await browser.close(); }
+});
+
+test('REVIEW reports OPERATOR_SUBMIT unexecuted and FINAL_SUBMIT does not block preparation', async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const plan = planWorkdayProfilePopulation('REVIEW', {});
+    const outcomes = await executeWorkdayProfilePlan(page, plan);
+    assert.deepEqual(outcomes, [{
+      kind: 'OPERATOR_SUBMIT', target: 'submit', status: 'unexecuted', reason: 'operator_gate_final_submit',
+    }]);
+    const observation: WorkdayPopulationObservation = {
+      applicable: true, owned: true, step: 'REVIEW', plan, classificationHold: null,
+    };
+    assert.deepEqual(workdayPopulationBlockers(observation, outcomes), []);
+    const summary = summarizeWorkdayPopulation(observation, outcomes);
+    assert.deepEqual(summary.operatorGates, ['FINAL_SUBMIT']);
+    assert.deepEqual(summary.executedActions, []);
+    assert.equal(summary.unexecutedActions.length, 1);
+    assert.equal(summary.unexecutedActions[0].reason, 'operator_gate_final_submit');
+  } finally { await browser.close(); }
+});
+
+test('unmapped question and operator-owned disclosure actions are reported unexecuted', async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const questionPlan = planWorkdayProfilePopulation('APPLICATION_QUESTIONS', {
+      questions: [{ key: 'synthetic-question', required: true, approvedAnswer: 'Synthetic answer' }],
+    });
+    const questionOutcomes = await executeWorkdayProfilePlan(page, questionPlan);
+    assert.deepEqual(questionOutcomes, [{
+      kind: 'ANSWER_REQUIRED_QUESTION', target: 'synthetic-question', status: 'unexecuted', reason: 'question_control_not_mapped',
+    }]);
+    const disclosurePlan = planWorkdayProfilePopulation('VOLUNTARY_DISCLOSURES', {
+      voluntaryDisclosureFields: ['veteranStatus', 'gender'], termsAttestationAuthorized: true,
+    });
+    assert.equal(disclosurePlan.actions.length, 2);
+    const disclosureOutcomes = await executeWorkdayProfilePlan(page, disclosurePlan);
+    assert.equal(disclosureOutcomes.length, disclosurePlan.actions.length);
+    assert.equal(disclosureOutcomes.every(outcome => outcome.status === 'unexecuted' && Boolean(outcome.reason)), true);
+    assert.ok(disclosureOutcomes.some(outcome => outcome.kind === 'LEAVE_VOLUNTARY_BLANK' && outcome.reason === 'operator_gate_voluntary_disclosures'));
+    assert.ok(disclosureOutcomes.some(outcome => outcome.kind === 'CHECK_TERMS_ATTESTATION' && outcome.reason === 'legal_attestation_requires_operator'));
+    const observation: WorkdayPopulationObservation = {
+      applicable: true, owned: true, step: 'VOLUNTARY_DISCLOSURES', plan: disclosurePlan, classificationHold: null,
+    };
+    const blockers = workdayPopulationBlockers(observation, disclosureOutcomes);
+    assert.ok(blockers.includes('workday_operator_gate:VOLUNTARY_DISCLOSURES'));
+    assert.ok(blockers.includes('workday_operator_gate:LEGAL_ATTESTATION'));
+    assert.equal(blockers.some(blocker => blocker.includes('FINAL_SUBMIT')), false);
   } finally { await browser.close(); }
 });
 

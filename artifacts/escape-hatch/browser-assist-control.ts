@@ -45,11 +45,11 @@ import {
 } from './private-sync-after-write.ts';
 import { prepareToFinalReview, type PreparationResult } from './application-autopilot-executor.ts';
 import {
-  applyWorkdaySkillPlan,
+  executeWorkdayProfilePlan,
   planWorkdayProfileForPage,
   summarizeWorkdayPopulation,
   workdayPopulationBlockers,
-  type WorkdaySkillExecutionSummary,
+  type WorkdayActionOutcome,
 } from './workday-profile-population-adapter.ts';
 import { isSubmissionMode, readPreparedSubmissionDisposition, readSubmissionPolicy, saveSubmissionMode } from './application-submission-policy.ts';
 import os from 'node:os';
@@ -1226,13 +1226,15 @@ export function createManagedBrowserAssistPlugin(): Plugin {
                 reviewed: !uploadPolicy || Boolean(storedDocuments.documents.resume?.reviewedAt),
               } : undefined,
             });
-            let workdaySkillExecution: WorkdaySkillExecutionSummary | null = null;
-            if (workdayObservation.step === 'MY_EXPERIENCE' &&
-                workdayObservation.plan?.actions.some(action => action.kind === 'ADD_SKILL')) {
-              workdaySkillExecution = await applyWorkdaySkillPlan(page!, workdayObservation.plan).catch(() => null);
+            let workdayActionOutcomes: WorkdayActionOutcome[] = [];
+            if (workdayObservation.plan) {
+              workdayActionOutcomes = await executeWorkdayProfilePlan(page!, workdayObservation.plan).catch(() =>
+                workdayObservation.plan!.actions.map(action => ({
+                  kind: action.kind, target: 'unresolved', status: 'unexecuted' as const, reason: 'execution_error',
+                })));
             }
-            const workdayPending = workdayPopulationBlockers(workdayObservation);
-            const workdayPopulation = summarizeWorkdayPopulation(workdayObservation, workdaySkillExecution);
+            const workdayPending = workdayPopulationBlockers(workdayObservation, workdayActionOutcomes);
+            const workdayPopulation = summarizeWorkdayPopulation(workdayObservation, workdayActionOutcomes);
             if (!payload.adapterRegistry) {
               // Safe useful work does not require authorizing unknown navigation.
               // The operator's scoped Prepare action can fill and stage reviewed

@@ -44,11 +44,12 @@ Workday keeps the multi-step form in a single-page container under `/apply/apply
 ## Determinism married to code architecture
 
 - Exact URL scope, step classification, selector anchors, ordered transitions and holds: `artifacts/escape-hatch/workday-traversal.ts`.
+- Profile population plan, skill query-to-pill mapping, missing-fact holds and operator gates: `artifacts/escape-hatch/workday-profile-population.ts` (#267), frozen from [`WORKDAY_BETMGM_PROFILE_POPULATION_DECISION_MODEL_2026-12-25.md`](WORKDAY_BETMGM_PROFILE_POPULATION_DECISION_MODEL_2026-12-25.md).
 - Submission adapter selectors, continuation prefix and confirmation path: `submissionAdapter()` in `artifacts/escape-hatch/managed-listeners.ts`.
 - Challenge locator and encrypted credential vault: `artifacts/escape-hatch/credential-vault.ts`.
 - Field inspection, honeypot skip and required-control inventory: `artifacts/escape-hatch/managed-form.ts`.
 - Receipt and attempt state machine: `artifacts/escape-hatch/managed-submission-observer.ts`.
-- Parity tests: `artifacts/escape-hatch/workday-traversal.test.ts` checks the model against the adapter and this document.
+- Parity tests: `artifacts/escape-hatch/workday-traversal.test.ts` checks the model against the adapter and this document; `artifacts/escape-hatch/workday-profile-population.test.ts` checks the population planner against its decision model.
 
 ## Non-determinism married to decision models
 

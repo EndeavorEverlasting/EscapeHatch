@@ -105,8 +105,11 @@ export function sheetColumnIndex(letters: string) {
 }
 const EMPLOYER_CONFIRMED_PROOF = 'Employer Confirmed';
 /** Pure plan: fresh header mapping and unique row identity, never a remembered row number alone. */
-export function planSubmissionWrite(snapshot: TrackerSnapshot, receipt: SubmissionEvidence, values: unknown[][], timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
-  const bound = snapshot.applications.filter(row => trackerOpportunityId(row) === receipt.opportunityId && receiptMatches(receipt, row.applyUrl));
+export function planSubmissionWrite(snapshot: TrackerSnapshot, receipt: SubmissionEvidence, values: unknown[][], timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, options: { allowUniqueUrlMatch?: boolean } = {}) {
+  const exact = snapshot.applications.filter(row => trackerOpportunityId(row) === receipt.opportunityId && receiptMatches(receipt, row.applyUrl));
+  const bound = exact.length ? exact : options.allowUniqueUrlMatch
+    ? snapshot.applications.filter(row => receiptMatches(receipt, row.applyUrl))
+    : exact;
   if (bound.length !== 1) throw new Error('CONFLICT');
   const fresh = createTrackerSnapshotFromValues(values, snapshot, 'provider_read', new Date());
   const matches = fresh.applications.filter(row => row.applyUrl === bound[0].applyUrl && row.company === bound[0].company && row.role === bound[0].role);
@@ -143,8 +146,8 @@ export function planSubmissionWrite(snapshot: TrackerSnapshot, receipt: Submissi
   // Preserve the actual downstream stage when an employer confirmation receipt
   // arrives after a later portal status update.
   if (!done && (row.appliedCheckbox ||
-      !['', 'saved', 'preparing', 'ready', 'ready to apply', 'research', 'resume ready',
-        'review required', 'verify submission', 'not started', 'draft'].includes(statusValue))) throw new Error('CONFLICT');
+      !['', 'saved', 'preparing', 'ready', 'ready to apply', 'ready to review', 'ready to submit',
+        'research', 'resume ready', 'review required', 'verify submission', 'not started', 'draft'].includes(statusValue))) throw new Error('CONFLICT');
   const parts = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(receipt.observedAt));
   const get = (type: string) => parts.find(item => item.type === type)!.value;
   const day = `${get('year')}-${get('month')}-${get('day')}`;
@@ -161,6 +164,16 @@ export function planSubmissionWrite(snapshot: TrackerSnapshot, receipt: Submissi
     ...(needProof ? [update(proof, EMPLOYER_CONFIRMED_PROOF)] : [])];
   return { data, row, done: done && !needProof, day, proofColumn: proof };
 }
+async function receiptHasVerifiedSavedOpportunity(root: string, receipt: SubmissionEvidence): Promise<boolean> {
+  try {
+    const current = await readWorkspace(path.join(root, 'workspace.v1.json'));
+    if (!current) return false;
+    const applications = parseApplicationsStorage(current.workspace.values[APPLICATIONS_KEY] || []);
+    return Boolean(applications?.some(item =>
+      item.id === receipt.opportunityId && submissionMatchesApplication(receipt, item.url)));
+  } catch { return false; }
+}
+
 async function syncOne(entry: Entry, options: SyncOptions, persistIntent: () => Promise<void>): Promise<SyncState> {
   const { receipt } = entry;
   const root = scopeRoot(options);
@@ -205,7 +218,10 @@ async function syncOne(entry: Entry, options: SyncOptions, persistIntent: () => 
     return raw.values as unknown[][];
   }
   try {
-    const values = await read(), plan = planSubmissionWrite(snapshot, receipt, values, entry.timeZone);
+    // A saved workspace opportunity can carry an older id format after a tracker
+    // identity change. Only that verified saved id may bind a unique apply-URL row.
+    const allowUniqueUrlMatch = await receiptHasVerifiedSavedOpportunity(root, receipt);
+    const values = await read(), plan = planSubmissionWrite(snapshot, receipt, values, entry.timeZone, { allowUniqueUrlMatch });
     if (entry.expectedDate && plan.row.dateApplied && sheetDateDay(plan.row.dateApplied) !== entry.expectedDate) return 'CONFLICT';
     if (plan.done && !plan.data.length) return 'SYNCED';
     if (!plan.row.dateApplied) { entry.expectedDate = plan.day; await persistIntent(); }
@@ -215,7 +231,7 @@ async function syncOne(entry: Entry, options: SyncOptions, persistIntent: () => 
     if (!latest || latest.spreadsheetId !== snapshot.spreadsheetId || latest.sheetName !== snapshot.sheetName) return 'CONFLICT';
     if (JSON.stringify(await read()) !== JSON.stringify(values)) return 'CONFLICT';
     await call(base.slice(0, -1) + ':batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: plan.data }) });
-    const after = await read(), verified = planSubmissionWrite(snapshot, receipt, after, entry.timeZone);
+    const after = await read(), verified = planSubmissionWrite(snapshot, receipt, after, entry.timeZone, { allowUniqueUrlMatch });
     if (!verified.done || verified.row.sheetRow !== plan.row.sheetRow) return 'CONFLICT';
     if (plan.data.some(item => {
       const cell = /!([A-Z]+)(\d+)$/.exec(item.range)!;

@@ -329,6 +329,53 @@ test('sync status and queue evidence never borrow receipts from another opportun
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test('a saved workspace opportunity with a legacy id binds the unique matching tracker row by apply URL', async () => {
+  const s = snapshot();
+  const readyToReview = values();
+  readyToReview[1][2] = 'Ready to Review';
+  const readySnapshot = createTrackerSnapshotFromValues(readyToReview, { spreadsheetId: 'synthetic_sheet_id', sheetName: 'Applications' }, 'synthetic', new Date('2026-01-01'));
+  const readyReceipt = { ...receipt(), opportunityId: trackerOpportunityId(readySnapshot.applications[0]) };
+  assert.equal(planSubmissionWrite(readySnapshot, readyReceipt, readyToReview).row.sheetRow, 2);
+  const legacy = { ...receipt(), opportunityId: 'tracker-synthetic-legacy-r2' };
+  assert.throws(() => planSubmissionWrite(s, legacy, values()), /CONFLICT/);
+  assert.equal(planSubmissionWrite(s, legacy, values(), undefined, { allowUniqueUrlMatch: true }).row.sheetRow, 2);
+  assert.throws(() => planSubmissionWrite(s, legacy, [...values(), values()[1]], undefined, { allowUniqueUrlMatch: true }), /CONFLICT/);
+
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eh-outbox-legacy-id-'));
+  const current = values();
+  const options = { root, env: { LOCALAPPDATA: root, TOKEN_CORRIDOR_GOOGLE_TOKEN: 'synthetic-only' }, timeZone: 'America/New_York', fetch: (async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body));
+      for (const item of payload.data) {
+        const match = /!([A-Z]+)(\d+)$/.exec(item.range)!;
+        let index = 0;
+        for (const ch of match[1]) index = index * 26 + (ch.charCodeAt(0) - 64);
+        current[Number(match[2]) - 1][index - 1] = item.values[0][0];
+      }
+      return new Response('{}');
+    }
+    return new Response(JSON.stringify({ range: 'Applications!A1:I2', majorDimension: 'ROWS', values: current }));
+  }) as typeof fetch };
+  try {
+    await fs.writeFile(path.join(root, 'tracker-snapshot.v1.json'), JSON.stringify(s));
+    await enqueueSubmissionSync(legacy, options);
+    assert.equal((await retrySubmissionSync(options)).conflicts, 1);
+    await saveWorkspace({ schema: 'escapehatch-local-workspace/v1', values: { [PROFILE_KEY]: emptyProfile, [APPLICATIONS_KEY]: [{
+      id: legacy.opportunityId, company: 'Synthetic', role: 'Role', url,
+      status: 'preparing', priority: 'normal', notes: 'keep', nextAction: 'review', updatedAt: '2026-01-01',
+    }] } }, null, path.join(root, 'workspace.v1.json'));
+    const status = await retrySubmissionSync(options);
+    assert.equal(status.synced, 1);
+    assert.equal(status.conflicts, 0);
+    assert.equal(current[1][2], 'Submitted');
+    assert.equal(current[1][5], true);
+    assert.equal(current[1][8], 'Employer Confirmed');
+    const workspace = await readWorkspace(path.join(root, 'workspace.v1.json'));
+    assert.equal(workspace!.workspace.values[APPLICATIONS_KEY]![0].status, 'applied');
+    assert.equal(workspace!.workspace.values[APPLICATIONS_KEY]![0].notes, 'keep');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test('headless replay recovers durable browser receipts without operator prompting or a browser', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eh-outbox-worker-'));
   const options = { root, env: { LOCALAPPDATA: root } };

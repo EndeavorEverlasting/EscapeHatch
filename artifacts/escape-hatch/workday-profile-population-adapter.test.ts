@@ -139,6 +139,114 @@ function fullExperiencePageHtml() {
   </body></html>`;
 }
 
+function pickerScriptHtml(degreeOptions: string[] = ['Bachelor of Arts', 'Bachelor of Science', 'Master of Science']) {
+  return `<script>
+      const degreeButton = document.querySelector('#education-102--degree');
+      const degreeList = document.querySelector('#degree-list');
+      const degreeOptions = ${JSON.stringify(degreeOptions)};
+      degreeButton.addEventListener('click', () => {
+        degreeList.innerHTML = degreeOptions.map(name => '<li role="option">' + name + '</li>').join('');
+        degreeList.hidden = false;
+      });
+      degreeList.addEventListener('click', event => {
+        const option = event.target.closest('[role="option"]');
+        if (!option) return;
+        degreeButton.textContent = option.textContent;
+        degreeList.hidden = true;
+        degreeList.innerHTML = '';
+      });
+      const fieldInput = document.querySelector('#education-102--fieldOfStudy');
+      const fieldPills = document.querySelector('#field-pills');
+      const fieldOptions = document.querySelector('#field-options');
+      const fields = ['Mathematics', 'Physics'];
+      fieldInput.addEventListener('keydown', event => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        const value = fieldInput.value.trim();
+        const exists = Array.from(fieldPills.children).some(item => item.textContent === value);
+        fieldOptions.innerHTML = fields.includes(value) && !exists ? '<li role="option">' + value + '</li>' : '';
+        fieldOptions.hidden = !fieldOptions.innerHTML;
+      });
+      fieldOptions.addEventListener('click', event => {
+        const option = event.target.closest('[role="option"]');
+        if (!option) return;
+        const pill = document.createElement('li');
+        pill.id = 'pill-EDU-' + (fieldPills.children.length + 1);
+        pill.textContent = option.textContent;
+        fieldPills.appendChild(pill);
+        fieldInput.value = '';
+        fieldOptions.hidden = true;
+        fieldOptions.innerHTML = '';
+      });
+    </script>`;
+}
+
+function pickerExperiencePageHtml(degreeOptions?: string[]) {
+  return `<!doctype html><html><body>
+    <h1>My Experience</h1>
+    <input type="file" aria-label="Resume">
+    <button data-automation-id="bottom-navigation-next-button">Save and Continue</button>
+    <section><h2>Work Experience</h2>
+      <input id="workExperience-201--jobTitle">
+      <input id="workExperience-201--companyName">
+      <input id="workExperience-201--location">
+      <input type="checkbox" id="workExperience-201--currentlyWorkHere">
+      <div id="workExperience-201--startDate">
+        <input data-automation-id="dateSectionMonth-input" aria-label="Month">
+        <input data-automation-id="dateSectionYear-input" aria-label="Year">
+      </div>
+      <div id="workExperience-201--endDate">
+        <input data-automation-id="dateSectionMonth-input" aria-label="Month">
+        <input data-automation-id="dateSectionYear-input" aria-label="Year">
+      </div>
+      <textarea id="workExperience-201--roleDescription"></textarea>
+    </section>
+    <section><h2>Education</h2>
+      <input id="education-102--schoolName">
+      <div data-automation-id="formField-degree">
+        <button id="education-102--degree" aria-haspopup="listbox">Select One</button>
+      </div>
+      <ul id="degree-list" role="listbox" hidden></ul>
+      <div data-automation-id="formField-field-of-study">
+        <input id="education-102--fieldOfStudy" role="combobox">
+        <ul id="field-pills"></ul>
+        <ul id="field-options" role="listbox" hidden></ul>
+      </div>
+      <div id="education-102--firstYearAttended">
+        <input data-automation-id="dateSectionYear-input" aria-label="From year">
+      </div>
+      <div id="education-102--lastYearAttended">
+        <input data-automation-id="dateSectionYear-input" aria-label="To year">
+      </div>
+    </section>
+    ${pickerScriptHtml(degreeOptions)}
+  </body></html>`;
+}
+
+function pickerProfile(credential = 'Bachelor of Science') {
+  return {
+    schema: 'escape-hatch-assist',
+    version: 1,
+    updatedAt: '2026-12-24T00:00:00.000Z',
+    contact: { first_name: 'Synthetic', last_name: 'Applicant', email: 'synthetic@example.test' },
+    links: [],
+    summary: '',
+    skills: [],
+    projects: [],
+    experience: [{
+      id: 'exp-1', company: 'Synthetic Employer A', title: 'Synthetic Coordinator',
+      dates: '08/2023 – 01/2026', location: 'Synthetic Metro',
+      bullets: ['Synthetic duty one.'], provenance,
+    }],
+    education: [{
+      id: 'edu-1', institution: 'Synthetic College', credential, fieldOfStudy: 'Mathematics',
+      dates: '2010 – 2016', details: '', provenance,
+    }],
+    proposals: [],
+    selectedExperienceId: 'exp-1',
+  };
+}
+
 function singleExperienceProfile() {
   return {
     schema: 'escape-hatch-assist',
@@ -382,6 +490,75 @@ test('unmapped question and operator-owned disclosure actions are reported unexe
     assert.ok(blockers.includes('workday_operator_gate:VOLUNTARY_DISCLOSURES'));
     assert.ok(blockers.includes('workday_operator_gate:LEGAL_ATTESTATION'));
     assert.equal(blockers.some(blocker => blocker.includes('FINAL_SUBMIT')), false);
+  } finally { await browser.close(); }
+});
+
+test('date month-year inputs, education years, degree dropdown and field of study picker execute and stay idempotent', async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const context = await browser.newContext();
+  try {
+    await context.route('https://betmgminc.wd5.myworkdayjobs.com/**', route =>
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: pickerExperiencePageHtml() }));
+    const page = await context.newPage();
+    await page.goto(workdayUrl);
+    const sources = {
+      careerProfile: pickerProfile(),
+      resume: { fileName: 'synthetic-resume.pdf', approved: true, reviewed: true },
+    };
+    const observation = await planWorkdayProfileForPage(page, sources);
+    assert.equal(observation.step, 'MY_EXPERIENCE');
+    const plan = observation.plan!;
+    const outcomes = await executeWorkdayProfilePlan(page, plan);
+    assert.equal(outcomes.length, plan.actions.length);
+    const find = (kind: string, target: string) => outcomes.find(outcome => outcome.kind === kind && outcome.target === target)!;
+    assert.equal(find('FILL_DATE', 'experience[0].from').status, 'executed');
+    assert.equal(find('FILL_DATE', 'experience[0].from').effect, 'filled');
+    assert.equal(find('FILL_DATE', 'experience[0].to').status, 'executed');
+    assert.equal(find('FILL_TEXT', 'education[0].degree').status, 'executed');
+    assert.equal(find('FILL_TEXT', 'education[0].fieldOfStudy').status, 'executed');
+    assert.equal(find('FILL_TEXT', 'education[0].fieldOfStudy').effect, 'added');
+    assert.equal(find('FILL_DATE', 'education[0].from').status, 'executed');
+    assert.equal(find('FILL_DATE', 'education[0].to').status, 'executed');
+    const startMonth = page.locator('#workExperience-201--startDate [data-automation-id="dateSectionMonth-input"]');
+    const startYear = page.locator('#workExperience-201--startDate [data-automation-id="dateSectionYear-input"]');
+    assert.equal(await startMonth.inputValue(), '8');
+    assert.equal(await startYear.inputValue(), '2023');
+    assert.equal(await page.locator('#workExperience-201--endDate [data-automation-id="dateSectionMonth-input"]').inputValue(), '1');
+    assert.equal(await page.locator('#workExperience-201--endDate [data-automation-id="dateSectionYear-input"]').inputValue(), '2026');
+    assert.equal(await page.locator('#education-102--degree').textContent(), 'Bachelor of Science');
+    assert.deepEqual(await page.locator('#field-pills li').allTextContents(), ['Mathematics']);
+    assert.equal(await page.locator('#education-102--firstYearAttended input').inputValue(), '2010');
+    assert.equal(await page.locator('#education-102--lastYearAttended input').inputValue(), '2016');
+    const blockers = workdayPopulationBlockers(observation, outcomes);
+    assert.equal(blockers.some(blocker => /FILL_DATE|degree|fieldOfStudy/.test(blocker)), false);
+
+    const again = await executeWorkdayProfilePlan(page, plan);
+    assert.equal(again.filter(outcome => outcome.kind !== 'UPLOAD_REVIEWED_RESUME' && outcome.status === 'executed').length, 0);
+    for (const target of ['experience[0].from', 'experience[0].to', 'education[0].from', 'education[0].to']) {
+      assert.equal(again.find(outcome => outcome.kind === 'FILL_DATE' && outcome.target === target)!.reason, 'already_satisfied');
+    }
+    assert.equal(again.find(outcome => outcome.kind === 'FILL_TEXT' && outcome.target === 'education[0].degree')!.reason, 'already_satisfied');
+    assert.equal(again.find(outcome => outcome.kind === 'FILL_TEXT' && outcome.target === 'education[0].fieldOfStudy')!.reason, 'already_satisfied');
+  } finally { await browser.close(); }
+});
+
+test('a bare degree level never guesses between two degree options', async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const context = await browser.newContext();
+  try {
+    await context.route('https://betmgminc.wd5.myworkdayjobs.com/**', route =>
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: pickerExperiencePageHtml() }));
+    const page = await context.newPage();
+    await page.goto(workdayUrl);
+    const observation = await planWorkdayProfileForPage(page, {
+      careerProfile: pickerProfile('BS'),
+      resume: { fileName: 'synthetic-resume.pdf', approved: true, reviewed: true },
+    });
+    const outcomes = await executeWorkdayProfilePlan(page, observation.plan!);
+    const degree = outcomes.find(outcome => outcome.kind === 'FILL_TEXT' && outcome.target === 'education[0].degree')!;
+    assert.equal(degree.status, 'unexecuted');
+    assert.equal(degree.reason, 'degree_option_ambiguous');
+    assert.equal(await page.locator('#education-102--degree').textContent(), 'Select One');
   } finally { await browser.close(); }
 });
 

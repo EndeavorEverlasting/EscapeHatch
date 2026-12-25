@@ -7,7 +7,7 @@
  * executed or unexecuted with a reason. Nothing here navigates, saves a step,
  * attests, or submits.
  */
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { parseAssistProfile } from './src/lib/assist-contract.ts';
 import {
   planWorkdayProfilePopulation,
@@ -367,6 +367,167 @@ async function executeSkillAction(
   }
 }
 
+function normalizeOptionText(value: string): string {
+  return clean(value).toLowerCase().replace(/[\u2019']/g, '').replace(/\./g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const DEGREE_LEVEL_ALIASES: Record<string, string> = {
+  associate: 'associate', associates: 'associate', aa: 'associate', aas: 'associate',
+  bachelor: 'bachelor', bachelors: 'bachelor', bs: 'bachelor', bsc: 'bachelor', ba: 'bachelor', ab: 'bachelor', bba: 'bachelor',
+  master: 'master', masters: 'master', ms: 'master', msc: 'master', ma: 'master', mba: 'master', meng: 'master',
+  doctor: 'doctorate', doctorate: 'doctorate', doctoral: 'doctorate', phd: 'doctorate', edd: 'doctorate', dphil: 'doctorate',
+  diploma: 'highschool', ged: 'highschool', hs: 'highschool',
+  certificate: 'certificate', certification: 'certificate', cert: 'certificate',
+};
+const DEGREE_STOP_WORDS = new Set(['of', 'in', 'and', 'the', 'degree', 'program']);
+
+function degreeTokens(value: string) {
+  const levels = new Set<string>();
+  const subjects = new Set<string>();
+  for (const token of normalizeOptionText(value).split(' ').filter(Boolean)) {
+    const level = DEGREE_LEVEL_ALIASES[token];
+    if (level) levels.add(level);
+    else if (!DEGREE_STOP_WORDS.has(token)) subjects.add(token);
+  }
+  return { levels, subjects };
+}
+
+/** Same degree level and compatible subject words; a bare level never guesses a subject. */
+function degreeOptionMatches(value: string, option: string): boolean {
+  const left = normalizeOptionText(value), right = normalizeOptionText(option);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const a = degreeTokens(value), b = degreeTokens(option);
+  if (a.levels.size === 0 || a.levels.size !== b.levels.size) return false;
+  if (![...a.levels].every(level => b.levels.has(level))) return false;
+  if (a.subjects.size && b.subjects.size && ![...a.subjects].some(subject => b.subjects.has(subject))) return false;
+  return true;
+}
+
+async function clickVisibleOptionByText(page: Page, text: string): Promise<boolean> {
+  const options = page.locator('[role="option"]:visible, [data-automation-id="promptOption"]:visible');
+  const count = await options.count();
+  for (let index = 0; index < count; index++) {
+    const option = options.nth(index);
+    try {
+      if (clean(await option.innerText()) === text) {
+        await option.click();
+        return true;
+      }
+    } catch { /* keep scanning the remaining options */ }
+  }
+  return false;
+}
+
+async function fillDegreeAction(
+  page: Page,
+  action: Extract<WorkdayPopulationAction, { kind: 'FILL_TEXT' }>,
+  index: number,
+): Promise<WorkdayActionOutcome> {
+  let button = page.locator('[id^="education-"][id$="--degree"]').nth(index);
+  if (await button.count() !== 1) {
+    const wrapper = page.locator('[data-automation-id="formField-degree"]').nth(index);
+    if (await wrapper.count() === 1) button = wrapper.locator('button, [role="button"]').first();
+  }
+  if (await button.count() !== 1) return unexecuted(action, 'field_not_found');
+  try {
+    const isClickTarget = await button.evaluate(element => element.matches('button, input[type="button"], [role="button"]'));
+    if (!isClickTarget) {
+      const inner = button.locator('button, [role="button"]').first();
+      if (await inner.count() === 1) button = inner;
+    }
+    const current = clean(await button.textContent());
+    if (current && normalizeOptionText(current) !== 'select one') {
+      return degreeOptionMatches(action.value, current)
+        ? unexecuted(action, 'already_satisfied')
+        : unexecuted(action, 'existing_value_conflict');
+    }
+    await button.click();
+    const options = page.locator('[role="option"]:visible, [data-automation-id="promptOption"]:visible');
+    await options.first().waitFor({ state: 'visible', timeout: 4000 });
+    const texts = (await options.allInnerTexts()).map(clean)
+      .filter(text => text && normalizeOptionText(text) !== 'select one');
+    const candidates = [...new Set(texts.filter(text => degreeOptionMatches(action.value, text)))];
+    if (!candidates.length) {
+      await page.keyboard.press('Escape');
+      return unexecuted(action, 'degree_option_not_found');
+    }
+    let chosen = candidates.find(text => normalizeOptionText(text) === normalizeOptionText(action.value)) || '';
+    if (!chosen) {
+      const wanted = degreeTokens(action.value).subjects;
+      const shared = (text: string) => [...degreeTokens(text).subjects].filter(token => wanted.has(token)).length;
+      const bestShared = Math.max(...candidates.map(shared));
+      const best = candidates.filter(text => shared(text) === bestShared);
+      if (best.length !== 1) {
+        await page.keyboard.press('Escape');
+        return unexecuted(action, 'degree_option_ambiguous');
+      }
+      chosen = best[0];
+    }
+    if (!await clickVisibleOptionByText(page, chosen)) {
+      await page.keyboard.press('Escape');
+      return unexecuted(action, 'degree_selection_not_confirmed');
+    }
+    await page.waitForTimeout(150);
+    const after = clean(await button.textContent());
+    return after && normalizeOptionText(after) === normalizeOptionText(chosen)
+      ? executed(action, 'filled')
+      : unexecuted(action, 'degree_selection_not_confirmed');
+  } catch {
+    try { await page.keyboard.press('Escape'); } catch { /* keep the original failure reason */ }
+    return unexecuted(action, 'degree_selection_error');
+  }
+}
+
+async function fieldOfStudySelectedText(input: Locator): Promise<string[]> {
+  return input.evaluate((element) => {
+    const scope = element.closest('[data-automation-id*="fieldOfStudy" i], [data-automation-id*="field-of-study" i]')
+      || element.closest('section') || element.parentElement;
+    if (!scope) return [];
+    return Array.from(scope.querySelectorAll('[data-automation-id="selectedItem"], [id^="pill-"]'))
+      .map(node => (node.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  });
+}
+
+async function fillFieldOfStudyAction(
+  page: Page,
+  action: Extract<WorkdayPopulationAction, { kind: 'FILL_TEXT' }>,
+  index: number,
+): Promise<WorkdayActionOutcome> {
+  let input = page.locator('[id^="education-"][id$="--fieldOfStudy"]').nth(index);
+  if (await input.count() !== 1) {
+    const wrapper = page.locator('[data-automation-id="formField-field-of-study"], [data-automation-id="formField-fieldOfStudy"]').nth(index);
+    if (await wrapper.count() === 1) input = wrapper.locator('input[role="combobox"], input').first();
+  }
+  if (await input.count() !== 1) return unexecuted(action, 'field_not_found');
+  const wanted = normalizeOptionText(action.value);
+  try {
+    const picked = await fieldOfStudySelectedText(input);
+    if (picked.some(text => normalizeOptionText(text).includes(wanted))) return unexecuted(action, 'already_satisfied');
+    if (picked.length) return unexecuted(action, 'existing_value_conflict');
+    await input.click();
+    await input.fill('');
+    await input.pressSequentially(action.value, { delay: 15 });
+    await input.press('Enter');
+    const options = page.locator('[role="option"]:visible, [data-automation-id="promptOption"]:visible');
+    let chosen = '';
+    try {
+      await options.first().waitFor({ state: 'visible', timeout: 4000 });
+      const texts = (await options.allInnerTexts()).map(clean);
+      chosen = texts.find(text => normalizeOptionText(text) === wanted) || '';
+      if (chosen) await clickVisibleOptionByText(page, chosen);
+    } catch { /* the field may have selected the single match on Enter */ }
+    await page.waitForTimeout(150);
+    const after = await fieldOfStudySelectedText(input);
+    if (after.some(text => normalizeOptionText(text).includes(wanted))) return executed(action, 'added');
+    try { await input.fill(''); await page.keyboard.press('Escape'); } catch { /* leave the field unchanged */ }
+    return unexecuted(action, chosen ? 'field_of_study_not_confirmed' : 'field_of_study_option_not_found');
+  } catch {
+    try { await input.fill(''); } catch { /* keep the original failure reason */ }
+    return unexecuted(action, 'field_of_study_execution_error');
+  }
+}
+
 async function fillTextAction(
   page: Page,
   action: Extract<WorkdayPopulationAction, { kind: 'FILL_TEXT' }>,
@@ -374,20 +535,8 @@ async function fillTextAction(
   const experience = /^experience\[(\d+)\]\.(employer|title|location|description)$/.exec(action.target);
   const education = /^education\[(\d+)\]\.(school|degree|fieldOfStudy|gpa)$/.exec(action.target);
   if (!experience && !education) return unexecuted(action, 'unsupported_field_target');
-  if (education && education[2] === 'degree') {
-    const locator = page.locator('[id^="education-"][id$="--degree"]').nth(Number(education[1]));
-    if (await locator.count() !== 1) return unexecuted(action, 'field_not_found');
-    const current = clean(await locator.textContent());
-    return current.toLowerCase().includes(action.value.toLowerCase())
-      ? unexecuted(action, 'already_satisfied')
-      : unexecuted(action, 'degree_dropdown_not_executed');
-  }
-  if (education && education[2] === 'fieldOfStudy') {
-    const hasPill = await page.evaluate((value) =>
-      Array.from(document.querySelectorAll('[id^="pill-"]'))
-        .some(element => (element.textContent || '').includes(value)), action.value);
-    return hasPill ? unexecuted(action, 'already_satisfied') : unexecuted(action, 'field_of_study_picker_not_executed');
-  }
+  if (education && education[2] === 'degree') return fillDegreeAction(page, action, Number(education[1]));
+  if (education && education[2] === 'fieldOfStudy') return fillFieldOfStudyAction(page, action, Number(education[1]));
   const index = Number(experience?.[1] ?? education?.[1]);
   const suffix = experience
     ? ({ employer: '--companyName', title: '--jobTitle', location: '--location', description: '--roleDescription' } as const)[experience[2] as 'employer' | 'title' | 'location' | 'description']
@@ -422,6 +571,22 @@ async function selectCurrentAction(
   } catch { return unexecuted(action, 'toggle_failed'); }
 }
 
+async function readFieldValue(locator: Locator): Promise<{ isField: boolean; value: string }> {
+  try {
+    return await locator.evaluate((element) => {
+      if (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA') {
+        return { isField: true, value: (element as HTMLInputElement | HTMLTextAreaElement).value };
+      }
+      return { isField: false, value: '' };
+    });
+  } catch { return { isField: false, value: '' }; }
+}
+
+function expectedMonthYear(action: Extract<WorkdayPopulationAction, { kind: 'FILL_DATE' }>): { month: string; year: string } | null {
+  const match = /^(\d{2})\/(\d{4})$/.exec(action.value);
+  return match ? { month: String(Number(match[1])), year: match[2] } : null;
+}
+
 async function fillDateAction(
   page: Page,
   action: Extract<WorkdayPopulationAction, { kind: 'FILL_DATE' }>,
@@ -434,11 +599,76 @@ async function fillDateAction(
     ? (experience[2] === 'from' ? '--startDate' : '--endDate')
     : (education![2] === 'from' ? '--firstYearAttended' : '--lastYearAttended');
   const prefix = experience ? '[id^="workExperience-"][id$="' : '[id^="education-"][id$="';
-  const locator = page.locator(`${prefix}${suffix}"]`).nth(index);
-  if (await locator.count() !== 1) return unexecuted(action, 'field_not_found');
-  const current = await locator.textContent();
-  if (dateMatches(action, current || '')) return unexecuted(action, 'already_satisfied');
-  return unexecuted(action, 'date_picker_not_executed');
+  const container = page.locator(`${prefix}${suffix}"]`).nth(index);
+  if (await container.count() !== 1) return unexecuted(action, 'field_not_found');
+  if (dateMatches(action, clean(await container.textContent()))) return unexecuted(action, 'already_satisfied');
+
+  const direct = await readFieldValue(container);
+  if (direct.isField) {
+    if (clean(direct.value)) return unexecuted(action, 'existing_value_conflict');
+    try {
+      await container.focus();
+      await container.fill(action.value);
+      await container.press('Tab');
+      await page.waitForTimeout(100);
+      return dateMatches(action, await container.inputValue())
+        ? executed(action, 'filled')
+        : unexecuted(action, 'date_fill_not_confirmed');
+    } catch { return unexecuted(action, 'date_fill_failed'); }
+  }
+
+  const monthInput = container.locator('[data-automation-id="dateSectionMonth-input"]').first();
+  const yearInput = container.locator('[data-automation-id="dateSectionYear-input"]').first();
+  const hasMonth = await monthInput.count() === 1;
+  const hasYear = await yearInput.count() === 1;
+  if (!hasYear) return unexecuted(action, 'date_picker_not_executed');
+
+  if (experience) {
+    const expected = expectedMonthYear(action);
+    if (!hasMonth || !expected) return unexecuted(action, 'date_control_not_mapped');
+    const monthValue = await readFieldValue(monthInput);
+    const yearValue = await readFieldValue(yearInput);
+    if (!monthValue.isField || !yearValue.isField) return unexecuted(action, 'date_control_not_mapped');
+    if (clean(monthValue.value) || clean(yearValue.value)) {
+      return dateMatches(action, `${clean(monthValue.value) || '0'}/${clean(yearValue.value) || '0'}`)
+        ? unexecuted(action, 'already_satisfied')
+        : unexecuted(action, 'existing_value_conflict');
+    }
+    try {
+      await monthInput.focus();
+      await monthInput.fill(expected.month);
+      await yearInput.focus();
+      await yearInput.fill(expected.year);
+      await yearInput.press('Tab');
+      await page.waitForTimeout(100);
+      const afterMonth = clean(await monthInput.inputValue());
+      const afterYear = clean(await yearInput.inputValue());
+      return dateMatches(action, `${afterMonth}/${afterYear}`)
+        ? executed(action, 'filled')
+        : unexecuted(action, 'date_fill_not_confirmed');
+    } catch { return unexecuted(action, 'date_fill_failed'); }
+  }
+
+  if (hasMonth) {
+    const monthValue = await readFieldValue(monthInput);
+    if (monthValue.isField && clean(monthValue.value)) return unexecuted(action, 'existing_value_conflict');
+  }
+  const yearValue = await readFieldValue(yearInput);
+  if (!yearValue.isField) return unexecuted(action, 'date_control_not_mapped');
+  if (clean(yearValue.value)) {
+    return dateMatches(action, clean(yearValue.value))
+      ? unexecuted(action, 'already_satisfied')
+      : unexecuted(action, 'existing_value_conflict');
+  }
+  try {
+    await yearInput.focus();
+    await yearInput.fill(action.value);
+    await yearInput.press('Tab');
+    await page.waitForTimeout(100);
+    return dateMatches(action, await yearInput.inputValue())
+      ? executed(action, 'filled')
+      : unexecuted(action, 'date_fill_not_confirmed');
+  } catch { return unexecuted(action, 'date_fill_failed'); }
 }
 
 async function fillLinkAction(

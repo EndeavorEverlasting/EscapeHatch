@@ -1253,6 +1253,14 @@
           "role": "source"
         },
         {
+          "path": "artifacts/escape-hatch/operator-browser-binding-lifecycle.test.ts",
+          "role": "test"
+        },
+        {
+          "path": "artifacts/escape-hatch/operator-browser-binding-lifecycle.ts",
+          "role": "source"
+        },
+        {
           "path": "artifacts/escape-hatch/prepare-firefox-application.test.ts",
           "role": "test"
         },
@@ -1321,6 +1329,14 @@
           "role": "test"
         },
         {
+          "path": "artifacts/escape-hatch/workday-traversal.test.ts",
+          "role": "test"
+        },
+        {
+          "path": "artifacts/escape-hatch/workday-traversal.ts",
+          "role": "source"
+        },
+        {
           "path": "contracts/application-navigation-authority.v1.json",
           "role": "contract"
         },
@@ -1357,7 +1373,15 @@
           "role": "documentation"
         },
         {
+          "path": "docs/agent/OPERATOR_BROWSER_BINDING_DECISION_MODEL.md",
+          "role": "documentation"
+        },
+        {
           "path": "docs/agent/P04_REVIEWED_LEVER_APPLICATION.md",
+          "role": "documentation"
+        },
+        {
+          "path": "docs/agent/WORKDAY_BETMGM_TRAVERSAL_RECONCILIATION_2026-12-25.md",
           "role": "documentation"
         },
         {

@@ -75,18 +75,21 @@ A hold is reported; the lifecycle does not retry around it or invent a value.
 ## Determinism married to code architecture
 
 - Pure planner: `artifacts/escape-hatch/workday-profile-population.ts` — `planWorkdayProfilePopulation(step, input)`, `WORKDAY_SKILL_PILLS`.
-- Regression proof: `artifacts/escape-hatch/workday-profile-population.test.ts`.
+- Live adapter: `artifacts/escape-hatch/workday-profile-population-adapter.ts` — maps reviewed profile records to planner input, classifies the bound BetMGM Workday page with `classifyWorkdayTraversal`, executes only observed `ADD_SKILL` pills idempotently, and reports planner holds/operator gates without values.
+- Live preparation wiring: `browser-assist-control.ts` `/prepare` calls the adapter for BetMGM Workday, includes `workdayPopulation` in the response, and adds holds/operator gates to `pendingManual`. Existing generic field filling and document staging still run.
+- Regression proof: `artifacts/escape-hatch/workday-profile-population.test.ts` and `workday-profile-population-adapter.test.ts`.
 - Traversal and ordered steps: `artifacts/escape-hatch/workday-traversal.ts` (#267).
 - Submission listener and re-arm: `artifacts/escape-hatch/managed-listeners.ts`, `managed-submission-observer.ts`.
 - Operator gates stay in the operator surface: final Submit, legal attestations, MFA, CAPTCHA, voluntary disclosures.
 
 ## Proof ceiling and open gates
 
-- **Observed live (2026-12-25, private run):** three experience entries, one education entry, résumé PDF, eight skills with observed pill labels, two websites, LinkedIn URL, seven approved application answers, terms checkbox under operator authorization, Review page reached, Submit unclicked, listener re-armed to `ARMED`.
-- **CODED/TESTED:** pure planner behavior and holds in synthetic tests. This does not prove a browser adapter executes every action.
-- **Not proven:** full browser adapter cutover for every planner action, final Submit, confirmation receipt, Google Drive sync, tracker writeback, and any provider effect after Submit.
-- **Open gate:** the tracker outbox is still `AUTH_REQUIRED`; refreshing the local Google credential needs the missing OAuth client secret or a fresh operator-authorized connection.
+- **Observed live (2026-12-25, private run):** three experience entries, one education entry, résumé PDF, eight skills with observed pill labels, two websites, LinkedIn URL, seven approved application answers, terms checkbox under operator authorization, Review page reached, Submit unclicked, listener re-armed to `ARMED`. All eight skill pills exist on My Experience; Review shows the first four plus a `MORE (3)` toggle, which hides Project Management, JavaScript, and Structured Query Language (SQL). No skill was lost.
+- **Verified live (2026-12-25):** Google Sheets OAuth was reconnected; token refresh and tracker snapshot refresh succeeded (`capturedAtUtc` updated). The prior Cognizant outbox entry no longer reports `AUTH_REQUIRED`; it reports `CONFLICT` because its receipt origin/path does not match the tracked Cognizant row.
+- **CODED/TESTED:** pure planner, adapter mapping/classification, idempotent skill-pill execution, `/prepare` blocker wiring, and Google token refresh retry in the tracker reader and outbox writer. Synthetic tests do not prove every Workday field action executes live.
+- **Not proven:** live browser execution of planner text, date, current-role, education, degree, link, and answer actions; final Submit; confirmation receipt; Drive sync on submit; and any provider effect after Submit.
+- **Open gate:** the old Cognizant outbox conflict needs operator review; final Submit remains untouched.
 
 ## Next action
 
-Wire `planWorkdayProfilePopulation` into the managed browser preparation adapter only after a live comparison shows parity for each action. Keep Submit operator-only and validate each action against the bound BetMGM Workday page.
+Extend the live adapter to the remaining planner actions after a live comparison on My Experience. Keep Submit operator-only and validate each action against the bound BetMGM Workday page.

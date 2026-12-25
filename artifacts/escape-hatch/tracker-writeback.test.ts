@@ -232,6 +232,47 @@ test('provider sync verifies readback, preserves notes and retries an ambiguous 
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test('outbox sync refreshes an expired Google token once and completes verified readback', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eh-outbox-refresh-'));
+  let current = values(), writes = 0, refreshes = 0;
+  const env = { LOCALAPPDATA: root };
+  const options = { root, env, timeZone: 'America/New_York', now: () => new Date('2026-01-02T12:00:00Z'), fetch: (async (url: string, init?: RequestInit) => {
+    if (new URL(url).origin === 'https://oauth2.googleapis.com') {
+      refreshes++;
+      return new Response(JSON.stringify({ access_token: 'synthetic-fresh-token' }));
+    }
+    assert.equal((init?.headers as Record<string, string>).authorization, 'Bearer synthetic-fresh-token');
+    if (init?.method === 'POST') {
+      writes++;
+      const payload = JSON.parse(String(init.body));
+      for (const item of payload.data) {
+        const match = /!([A-Z]+)(\d+)$/.exec(item.range)!;
+        let index = 0;
+        for (const ch of match[1]) index = index * 26 + (ch.charCodeAt(0) - 64);
+        current[Number(match[2]) - 1][index - 1] = item.values[0][0];
+      }
+      return new Response('{}');
+    }
+    return new Response(JSON.stringify({ range: 'Applications!A1:I2', majorDimension: 'ROWS', values: current }));
+  }) as typeof fetch };
+  try {
+    const folder = path.join(root, 'TokenCorridor', 'connectors');
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, 'google.json'), JSON.stringify({
+      client_id: 'synthetic-client', client_secret: 'synthetic-client-secret', refresh_token: 'synthetic-refresh',
+      token_uri: 'https://oauth2.googleapis.com/token',
+    }));
+    await fs.writeFile(path.join(root, 'tracker-snapshot.v1.json'), JSON.stringify(snapshot()));
+    await enqueueSubmissionSync(receipt(), options);
+    assert.equal((await retrySubmissionSync(options)).synced, 1);
+    assert.equal(refreshes, 1);
+    assert.equal(writes, 1);
+    assert.equal(current[1][2], 'Submitted');
+    assert.equal(current[1][8], 'Employer Confirmed');
+    const saved = JSON.parse(await fs.readFile(path.join(folder, 'google.json'), 'utf8'));
+    assert.equal(saved.token, 'synthetic-fresh-token');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
 
 test('post-submission action ownership cannot be rewound by a late confirmed receipt', () => {
   for (const status of [

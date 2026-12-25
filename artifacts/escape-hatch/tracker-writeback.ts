@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { userDataRoot } from './user-data.ts';
 import { trackerPaths } from './tracker-control.ts';
-import { acquireToken, boundedJson, createTrackerSnapshotFromValues } from './tracker-refresh.ts';
+import { acquireToken, boundedJson, createTrackerSnapshotFromValues, refreshGoogleAccessToken } from './tracker-refresh.ts';
 import { parseSubmissionEvidence, type SubmissionEvidence } from './src/lib/submission-reconciliation.ts';
 import { parseTrackerSnapshot, trackerOpportunityId, type TrackerSnapshot } from './src/lib/tracker-bridge.ts';
 import { reconcileSubmissionReceipts, submissionMatchesApplication } from './src/lib/submission-reconciliation.ts';
@@ -16,7 +16,7 @@ type SyncState = 'PENDING' | 'SYNCED' | 'AUTH_REQUIRED' | 'CONFLICT' | 'RETRY_RE
 type Target = { spreadsheetId: string; sheetName: string };
 type Entry = { receipt: SubmissionEvidence; target: Target | null; timeZone: string; expectedDate?: string; state: SyncState; updatedAt: string };
 type Outbox = { schema: 'escapehatch/submission-tracker-outbox/v1'; entries: Entry[] };
-export type SyncOptions = { root?: string; env?: NodeJS.ProcessEnv; fetch?: typeof fetch; timeZone?: string; opportunityId?: string };
+export type SyncOptions = { root?: string; env?: NodeJS.ProcessEnv; fetch?: typeof fetch; timeZone?: string; opportunityId?: string; now?: () => Date };
 const fileName = 'submission-tracker-outbox.v1.json';
 const scopeRoot = (options: SyncOptions) => options.root || userDataRoot();
 async function readJson(file: string) {
@@ -168,15 +168,28 @@ async function syncOne(entry: Entry, options: SyncOptions, persistIntent: () => 
   try { snapshot = parseTrackerSnapshot(await readJson(trackerSnapshotFile(root, options.env || process.env))); }
   catch { return 'CONFLICT'; }
   if (!snapshot || !entry.target || snapshot.spreadsheetId !== entry.target.spreadsheetId || snapshot.sheetName !== entry.target.sheetName || !/^[A-Za-z0-9_-]{10,200}$/.test(snapshot.spreadsheetId)) return 'CONFLICT';
-  const auth = await acquireToken(options.env || process.env);
+  const request = options.fetch || fetch;
+  const env = options.env || process.env;
+  let auth = await acquireToken(env);
+  if (!auth) auth = await refreshGoogleAccessToken(env, request, options.now);
   if (!auth) return 'AUTH_REQUIRED';
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000);
-  const request = options.fetch || fetch;
   const range = "'" + snapshot.sheetName.replace(/'/g, "''") + "'!" + TRACKER_VALUES_RANGE;
   const base = 'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(snapshot.spreadsheetId) + '/values/';
-  const headers = { authorization: 'Bearer ' + auth.token, 'content-type': 'application/json' };
+  let headers = { authorization: 'Bearer ' + auth.token, 'content-type': 'application/json' };
+  let refreshed = false;
   async function call(url: string, init: RequestInit = {}) {
-    const response = await request(url, { ...init, headers, signal: controller.signal, redirect: 'error' });
+    let response = await request(url, { ...init, headers, signal: controller.signal, redirect: 'error' });
+    if ((response.status === 401 || response.status === 403) && !refreshed) {
+      const next = await refreshGoogleAccessToken(env, request, options.now);
+      if (next) {
+        void response.body?.cancel().catch(() => {});
+        refreshed = true;
+        auth = next;
+        headers = { ...headers, authorization: 'Bearer ' + next.token };
+        response = await request(url, { ...init, headers, signal: controller.signal, redirect: 'error' });
+      }
+    }
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
       throw new Error(response.status === 401 || response.status === 403 ? 'AUTH_REQUIRED' : 'RETRY_REQUIRED');

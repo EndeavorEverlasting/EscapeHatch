@@ -134,6 +134,102 @@ export async function acquireToken(env: NodeJS.ProcessEnv, useProcessCredential 
     return { token: token.trim(), source: 'TokenCorridor local credential' };
   } catch { return null; }
 }
+const GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token';
+const GOOGLE_REFRESH_TIMEOUT_MS = 10_000;
+const googleRefreshes = new Map<string, Promise<{ token: string; source: string } | null>>();
+function googleCredentialFile(env: NodeJS.ProcessEnv) {
+  const base = env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local');
+  return path.join(base, 'TokenCorridor', 'connectors', 'google.json');
+}
+function safeCredentialText(value: unknown, max: number): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max && !/[\x00-\x1f\x7f]/.test(value);
+}
+function refreshableCredential(raw: Record<string, unknown>) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const refreshToken = typeof raw.refresh_token === 'string' ? raw.refresh_token.trim() : '';
+  const clientId = typeof raw.client_id === 'string' ? raw.client_id.trim() : '';
+  const clientSecret = typeof raw.client_secret === 'string' ? raw.client_secret.trim() : '';
+  const tokenUri = typeof raw.token_uri === 'string' && raw.token_uri.trim() ? raw.token_uri.trim() : GOOGLE_TOKEN_URI;
+  if (!safeCredentialText(refreshToken, 16384) || !safeCredentialText(clientId, 512) ||
+      !safeCredentialText(clientSecret, 4096) || tokenUri !== GOOGLE_TOKEN_URI) return null;
+  return { refreshToken, clientId, clientSecret, tokenUri };
+}
+async function hasRefreshableGoogleCredential(env: NodeJS.ProcessEnv) {
+  try {
+    const raw = JSON.parse(await readBoundedFile(googleCredentialFile(env), 65536));
+    return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && refreshableCredential(raw));
+  } catch { return false; }
+}
+/** Refresh the saved local Google OAuth token in place. Never returns or logs secrets. */
+export function refreshGoogleAccessToken(
+  env: NodeJS.ProcessEnv,
+  fetchImpl: typeof fetch = fetch,
+  now: () => Date = () => new Date(),
+): Promise<{ token: string; source: string } | null> {
+  const file = path.resolve(googleCredentialFile(env));
+  const running = googleRefreshes.get(file);
+  if (running) return running;
+  const task = refreshGoogleAccessTokenNow(file, fetchImpl, now).catch(() => null).finally(() => {
+    if (googleRefreshes.get(file) === task) googleRefreshes.delete(file);
+  });
+  googleRefreshes.set(file, task);
+  return task;
+}
+async function refreshGoogleAccessTokenNow(file: string, fetchImpl: typeof fetch, now: () => Date) {
+  let originalRaw: string;
+  let raw: Record<string, unknown>;
+  try {
+    originalRaw = await readBoundedFile(file, 65536);
+    const parsed = JSON.parse(originalRaw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    raw = parsed;
+  } catch { return null; }
+  const credential = refreshableCredential(raw);
+  if (!credential) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GOOGLE_REFRESH_TIMEOUT_MS);
+  let response: Response | undefined;
+  try {
+    response = await fetchImpl(credential.tokenUri, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: credential.clientId,
+        client_secret: credential.clientSecret,
+        refresh_token: credential.refreshToken,
+        grant_type: 'refresh_token',
+      }).toString(),
+      signal: controller.signal,
+      redirect: 'error',
+    });
+    if (!response.ok) { void response.body?.cancel().catch(() => {}); return null; }
+    const bytes = await boundedBytes(response, controller.signal, 65536);
+    response = undefined;
+    const payload = JSON.parse(bytes.toString('utf8'));
+    const token = typeof payload?.access_token === 'string' ? payload.access_token.trim() : '';
+    const nextRefresh = typeof payload?.refresh_token === 'string' && safeCredentialText(payload.refresh_token, 16384)
+      ? payload.refresh_token.trim() : credential.refreshToken;
+    if (!safeCredentialText(token, 16384)) return null;
+    const updated = {
+      ...raw,
+      token,
+      refresh_token: nextRefresh,
+      verificationTimeUtc: now().toISOString(),
+    };
+    if (await readBoundedFile(file, 65536) === originalRaw) {
+      const temporary = file + '.' + randomUUID() + '.tmp';
+      try {
+        await fs.writeFile(temporary, JSON.stringify(updated), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+        await fs.rename(temporary, file);
+      } finally { await fs.rm(temporary, { force: true }).catch(() => {}); }
+    }
+    return { token, source: 'TokenCorridor local credential' };
+  } catch { return null; } finally {
+    clearTimeout(timer);
+    controller.abort();
+    if (response?.body && !response.body.locked) void response.body.cancel().catch(() => {});
+  }
+}
 export async function readTrackerRefreshAvailability(snapshotFile: string, env: NodeJS.ProcessEnv = process.env) {
   try {
     const raw = JSON.parse(await readBoundedFile(snapshotFile, MAX_BYTES));
@@ -142,7 +238,7 @@ export async function readTrackerRefreshAvailability(snapshotFile: string, env: 
   } catch {
     return { refreshState: 'NOT_CONFIGURED' as const, message: 'Select an existing career tracker to enable refresh. Your local data is preserved.' };
   }
-  if (!await acquireToken(env)) return { refreshState: 'AUTH_REQUIRED' as const,
+  if (!await acquireToken(env) && !await hasRefreshableGoogleCredential(env)) return { refreshState: 'AUTH_REQUIRED' as const,
     message: 'Your saved tracker is available. Restore an existing local Google connection to refresh it.' };
   return { refreshState: 'AVAILABLE' as const,
     message: 'An existing local Google credential can be used to attempt refresh. Authentication is verified by the provider response.' };
@@ -203,24 +299,40 @@ async function refreshTrackerSnapshotNow(snapshotFile: string, options: RefreshO
     if (!parsed || parsed.applications.length !== raw.applications.length || !validTarget(parsed)) return { ok: false, refreshed: false, error: 'TRACKER_BINDING_REQUIRED' };
     current = parsed;
   } catch { return { ok: false, refreshed: false, error: 'TRACKER_BINDING_REQUIRED' }; }
-  const auth = await acquireToken(env);
+  const initial = await acquireToken(env);
+  const auth = initial || await refreshGoogleAccessToken(env, options.fetch || fetch, options.now);
   if (!auth) return { ok: false, refreshed: false, error: 'AUTH_REQUIRED' };
+  let activeToken = auth.token;
+  let activeSource = auth.source;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let temporary: string | undefined;
   let response: Response | undefined;
   try {
-    if (auth.token.length > 16384 || /[\r\n]/.test(auth.token)) fail('AUTH_REQUIRED');
-    const readValues = (lastColumn: string) => {
+    if (activeToken.length > 16384 || /[\r\n]/.test(activeToken)) fail('AUTH_REQUIRED');
+    const readValues = (token: string, lastColumn: string) => {
       const range = `'${current.sheetName.replace(/'/g, "''")}'!A1:${lastColumn}${ROW_LIMIT}`;
       const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(current.spreadsheetId)}/values/${encodeURIComponent(range)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`;
-      return (options.fetch || fetch)(url, { headers: { authorization: `Bearer ${auth.token}` }, signal: controller.signal, redirect: 'error' });
+      return (options.fetch || fetch)(url, { headers: { authorization: `Bearer ${token}` }, signal: controller.signal, redirect: 'error' });
     };
-    response = await readValues(TRACKER_LAST_COLUMN);
-    // Legacy grids may end at AT. Never downgrade a snapshot with known intake data.
-    if (response.status === 400 && !current.applications.some(row => row.opportunitySource || row.appliedBasis)) {
+    const fetchSheet = async () => {
+      let next = await readValues(activeToken, TRACKER_LAST_COLUMN);
+      // Legacy grids may end at AT. Never downgrade a snapshot with known intake data.
+      if (next.status === 400 && !current.applications.some(row => row.opportunitySource || row.appliedBasis)) {
+        void next.body?.cancel().catch(() => {});
+        next = await readValues(activeToken, 'AT');
+      }
+      return next;
+    };
+    response = await fetchSheet();
+    if (response.status === 401 || response.status === 403) {
       void response.body?.cancel().catch(() => {});
-      response = await readValues('AT');
+      response = undefined;
+      const refreshed = await refreshGoogleAccessToken(env, options.fetch || fetch, options.now);
+      if (!refreshed) return { ok: false, refreshed: false, error: 'AUTH_REQUIRED' };
+      activeToken = refreshed.token;
+      activeSource = refreshed.source;
+      response = await fetchSheet();
     }
     if (response.status === 401 || response.status === 403) return { ok: false, refreshed: false, error: 'AUTH_REQUIRED' };
     if (!response.ok) return { ok: false, refreshed: false, error: 'PROVIDER_UNAVAILABLE' };
@@ -240,7 +352,7 @@ async function refreshTrackerSnapshotNow(snapshotFile: string, options: RefreshO
       return n - 1;
     };
     if (!extent || columnIndex(extent[1]) < 0 || columnIndex(extent[1]) >= TRACKER_COLUMN_LIMIT || Number(extent[2]) > ROW_LIMIT) fail('INCOMPLETE_RESPONSE');
-    const snapshot = createTrackerSnapshotFromValues(raw.values, current, auth.source, (options.now || (() => new Date()))());
+    const snapshot = createTrackerSnapshotFromValues(raw.values, current, activeSource, (options.now || (() => new Date()))());
     if (controller.signal.aborted) fail('TIMEOUT');
     if (await readBoundedFile(snapshotFile, MAX_BYTES) !== previous) return { ok: false, refreshed: false, error: 'SOURCE_CHANGED_RETRY' };
     temporary = snapshotFile + '.' + randomUUID() + '.tmp';

@@ -44,6 +44,13 @@ import {
   maybePullPrivateSyncOnStartup,
 } from './private-sync-after-write.ts';
 import { prepareToFinalReview, type PreparationResult } from './application-autopilot-executor.ts';
+import {
+  applyWorkdaySkillPlan,
+  planWorkdayProfileForPage,
+  summarizeWorkdayPopulation,
+  workdayPopulationBlockers,
+  type WorkdaySkillExecutionSummary,
+} from './workday-profile-population-adapter.ts';
 import { isSubmissionMode, readPreparedSubmissionDisposition, readSubmissionPolicy, saveSubmissionMode } from './application-submission-policy.ts';
 import os from 'node:os';
 import {
@@ -1209,6 +1216,23 @@ export function createManagedBrowserAssistPlugin(): Plugin {
             }
             const roleScope = preferences.reviewed_role_answers?.length ? await roleScopeForPage(page) : undefined;
             const approvedPreferences = withCareerPreferences(merged, payload.careerProfile, payload.targetRole);
+            const storedDocuments = await documentStore.read(opportunityId, applicationUrl);
+            const workdayObservation = await planWorkdayProfileForPage(page!, {
+              careerProfile: payload.careerProfile,
+              profile: payload.profile,
+              resume: packageFiles.resume ? {
+                fileName: packageFiles.resume.name,
+                approved: true,
+                reviewed: !uploadPolicy || Boolean(storedDocuments.documents.resume?.reviewedAt),
+              } : undefined,
+            });
+            let workdaySkillExecution: WorkdaySkillExecutionSummary | null = null;
+            if (workdayObservation.step === 'MY_EXPERIENCE' &&
+                workdayObservation.plan?.actions.some(action => action.kind === 'ADD_SKILL')) {
+              workdaySkillExecution = await applyWorkdaySkillPlan(page!, workdayObservation.plan).catch(() => null);
+            }
+            const workdayPending = workdayPopulationBlockers(workdayObservation);
+            const workdayPopulation = summarizeWorkdayPopulation(workdayObservation, workdaySkillExecution);
             if (!payload.adapterRegistry) {
               // Safe useful work does not require authorizing unknown navigation.
               // The operator's scoped Prepare action can fill and stage reviewed
@@ -1223,12 +1247,13 @@ export function createManagedBrowserAssistPlugin(): Plugin {
               // always inspect the actual required file input and all starred fields.
               fallback.preparation.pendingManual = [...new Set([
                 ...fallback.preparation.pendingManual,
+                ...workdayPending,
                 ...await inspectRequiredFieldBlockers(page!, opportunityId, applicationUrl),
               ])];
               preparation = fallback.preparation;
               state = preparation.state;
               return respond(res, 200, {
-                ok: true, state, ...fallback,
+                ok: true, state, ...fallback, workdayPopulation,
                 submissionDisposition: await readPreparedSubmissionDisposition(preparation.state, applicationUrl, page!.url()),
                 requiresOperatorSubmission: true, reviewPolicy: packageFiles.reviewPolicy,
                 finalActionActivated: false,
@@ -1275,11 +1300,12 @@ export function createManagedBrowserAssistPlugin(): Plugin {
             });
             preparation = await prepareToFinalReview(driver, authorization, { maxSteps });
             const requiredBlockers = await inspectRequiredFieldBlockers(page!, opportunityId, applicationUrl);
-            if (requiredBlockers.length) {
+            const combinedBlockers = [...new Set([...workdayPending, ...requiredBlockers])];
+            if (combinedBlockers.length) {
               preparation = {
                 ...preparation, state: 'REVIEW_REQUIRED',
                 code: preparation.state === 'REVIEW_READY' ? 'required_field_reconciliation_failed' : preparation.code,
-                pendingManual: [...new Set([...preparation.pendingManual, ...requiredBlockers])],
+                pendingManual: [...new Set([...preparation.pendingManual, ...combinedBlockers])],
               };
             }
             state = preparation.state === 'REVIEW_READY'
@@ -1291,6 +1317,7 @@ export function createManagedBrowserAssistPlugin(): Plugin {
               ok: true,
               state,
               preparation,
+              workdayPopulation,
               submissionDisposition: await readPreparedSubmissionDisposition(preparation.state, applicationUrl, page!.url()),
               requiresOperatorSubmission: true,
               finalActionActivated: false,

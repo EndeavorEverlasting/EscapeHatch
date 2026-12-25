@@ -278,6 +278,63 @@ test('provider wait is aborted at the ten-second bound and cannot advance timest
 }));
 
 
+test('expired Sheets token refreshes from the local OAuth credential and retries once', async () => fixture(async (file, env, original) => {
+  delete env.TOKEN_CORRIDOR_GOOGLE_TOKEN;
+  const folder = path.join(env.LOCALAPPDATA!, 'TokenCorridor', 'connectors');
+  await fs.mkdir(folder, { recursive: true });
+  const credentialFile = path.join(folder, 'google.json');
+  await fs.writeFile(credentialFile, JSON.stringify({
+    client_id: 'synthetic-client', client_secret: 'synthetic-client-secret',
+    refresh_token: 'synthetic-refresh', token: 'expired-token',
+    token_uri: 'https://oauth2.googleapis.com/token', verificationTimeUtc: '2026-01-01T00:00:00.000Z',
+  }));
+  let tokenCalls = 0, sheetsCalls = 0;
+  const fetcher = (async (input, init) => {
+    const url = new URL(String(input));
+    if (url.origin === 'https://oauth2.googleapis.com') {
+      tokenCalls++;
+      assert.equal(url.pathname, '/token');
+      assert.equal(init?.method, 'POST');
+      const body = String(init?.body || '');
+      assert.match(body, /grant_type=refresh_token/);
+      assert.match(body, /client_secret=synthetic-client-secret/);
+      return new Response(JSON.stringify({ access_token: 'synthetic-new-token', expires_in: 3600 }));
+    }
+    assert.equal(url.hostname, 'sheets.googleapis.com');
+    sheetsCalls++;
+    assert.equal((init?.headers as Record<string, string>).authorization,
+      sheetsCalls === 1 ? 'Bearer expired-token' : 'Bearer synthetic-new-token');
+    if (sheetsCalls === 1) return new Response(JSON.stringify({ private: 'must not leak' }), { status: 401 });
+    return new Response(JSON.stringify(payload()));
+  }) as typeof fetch;
+  const result = await refreshTrackerSnapshot(file, { env, fetch: fetcher, now: () => date });
+  assert.equal(result.ok, true);
+  assert.equal(tokenCalls, 1);
+  assert.equal(sheetsCalls, 2);
+  const saved = JSON.parse(await fs.readFile(credentialFile, 'utf8'));
+  assert.equal(saved.token, 'synthetic-new-token');
+  assert.equal(saved.refresh_token, 'synthetic-refresh');
+  assert.equal(saved.verificationTimeUtc, date.toISOString());
+  assert.equal(JSON.stringify(result).includes('synthetic-new-token'), false);
+  assert.equal(JSON.stringify(result).includes('synthetic-client-secret'), false);
+  assert.notEqual(await fs.readFile(file, 'utf8'), original);
+}));
+
+test('refresh uses a saved refresh credential when the access token key is absent', async () => fixture(async (file, env) => {
+  delete env.TOKEN_CORRIDOR_GOOGLE_TOKEN;
+  const folder = path.join(env.LOCALAPPDATA!, 'TokenCorridor', 'connectors');
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(path.join(folder, 'google.json'), JSON.stringify({
+    client_id: 'synthetic-client', client_secret: 'synthetic-client-secret', refresh_token: 'synthetic-refresh',
+  }));
+  const fetcher = (async (input) => new URL(String(input)).origin === 'https://oauth2.googleapis.com'
+    ? new Response(JSON.stringify({ access_token: 'synthetic-new-token' }))
+    : new Response(JSON.stringify(payload()))) as typeof fetch;
+  assert.equal((await readTrackerRefreshAvailability(file, env)).refreshState, 'AVAILABLE');
+  const result = await refreshTrackerSnapshot(file, { env, fetch: fetcher, now: () => date });
+  assert.equal(result.ok, true);
+}));
+
 test('availability distinguishes an attempt from verified authentication and keeps missing auth actionable', async () => fixture(async (file, env) => {
   assert.equal((await readTrackerRefreshAvailability(file, env)).refreshState, 'AVAILABLE');
   delete env.TOKEN_CORRIDOR_GOOGLE_TOKEN;

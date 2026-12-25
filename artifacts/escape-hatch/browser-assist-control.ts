@@ -13,7 +13,7 @@ import {
   indeedSlotIdForUrl,
 } from './resume-selection-store.ts';
 import { readReviewedRoleAnswers } from './managed-answer-memory.ts';
-import { ManagedListeners } from './managed-listeners.ts';
+import { ManagedListeners, submissionAdapter } from './managed-listeners.ts';
 import { LeverAttemptReceipts, type LeverResumeEvidence } from './lever-attempt-receipts.ts';
 import { isLeverApplicationForm, leverApplicationKey, savedLeverApplicationKey } from './src/lib/application-puzzle.ts';
 import { enqueueSubmissionSync, retrySubmissionSync, readSubmissionSyncStatus, startSubmissionSync } from './tracker-writeback.ts';
@@ -120,7 +120,12 @@ export function selectExistingApplicationPage(context: BrowserContext, savedUrl:
   const exact = saved.origin === live.origin && saved.pathname === live.pathname;
   const leverForm = saved.hostname === 'jobs.lever.co' && saved.origin === live.origin &&
     /^\/[^/]+\/[a-f0-9-]{36}\/?$/i.test(saved.pathname) && live.pathname === saved.pathname.replace(/\/$/, '') + '/apply';
-  if (!exact && !leverForm) throw new Error('Existing tab does not match the saved application.');
+  // Multi-step adapters may move the saved /apply URL to declared descendant
+  // steps such as Workday /apply/applyManually. No other job path qualifies.
+  const continuation = saved.origin === live.origin &&
+    (submissionAdapter(saved.href).continuationPathPrefixes || []).some(prefix =>
+      saved.pathname === prefix.replace(/\/$/, '') && live.pathname.startsWith(prefix));
+  if (!exact && !leverForm && !continuation) throw new Error('Existing tab does not match the saved application.');
   const matches = context.pages().filter(candidate => {
     if (candidate.isClosed()) return false;
     const actual = new URL(candidate.url());
@@ -1093,14 +1098,14 @@ export function createManagedBrowserAssistPlugin(): Plugin {
             return respond(res, 200, { ok: true, savedRoleAnswers: receipt.verified });
           }
           if (url.pathname === PREFIX + '/listeners') {
-            if (payload.opportunityId !== opportunityId || payload.url !== applicationUrl) throw new Error('Select the application bound to this browser.');
+            if (payload.opportunityId !== opportunityId || (payload.url !== applicationUrl && payload.url !== page.url())) throw new Error('Select the application bound to this browser.');
             if (typeof payload.recordAnswers === 'boolean') await listeners.setRecording(payload.recordAnswers);
             if (payload.trackSubmission === true) await listeners.arm();
             if (payload.trackSubmission === false) await listeners.disarm();
             return respond(res, 200, { ok: true, listeners: await listeners.status() });
           }
           if (url.pathname === PREFIX + '/listeners/refresh') {
-            if (payload.opportunityId !== opportunityId || payload.url !== applicationUrl) throw new Error('Select the application bound to this browser.');
+            if (payload.opportunityId !== opportunityId || (payload.url !== applicationUrl && payload.url !== page.url())) throw new Error('Select the application bound to this browser.');
             return respond(res, 200, { ok: true, listeners: await ManagedListeners.prototype.refresh.call(listeners) });
           }
           if (url.pathname === PREFIX + '/questions') return respond(res, 200, { ok: true, questions: await listeners.catalog(page) });

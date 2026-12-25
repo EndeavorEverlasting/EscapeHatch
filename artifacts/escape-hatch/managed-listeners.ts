@@ -49,9 +49,39 @@ export async function migrateSubmissionReceipts(destination = submissionReceiptF
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
 }
 
+export type SubmissionAdapter = {
+  submitSelector: string;
+  expectedSubmitText?: string;
+  acceptAnySubmitLabel?: boolean;
+  successSelector: string;
+  confirmationPaths: string[];
+  continuationPathPrefixes?: string[];
+  /** Canonical saved apply URL when the bound live step is a descendant of it. */
+  scopeApplicationUrl?: string;
+};
+
+/** Exact BetMGM Workday job on its Workday tenant; no other job, tenant or host. */
+export const BETMGM_WORKDAY_APPLY_URL = 'https://betmgminc.wd5.myworkdayjobs.com/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply';
+
 /** Exact hosted Lever scope; no arbitrary same-origin job or suffix matching. */
-export function submissionAdapter(applicationUrl: string) {
+export function submissionAdapter(applicationUrl: string): SubmissionAdapter {
   const url = new URL(applicationUrl);
+  // Workday moves the same job from /apply to /apply/applyManually and further
+  // /apply steps. Bind only this exact tenant, job and apply subtree. Labels
+  // change per step (Create Account, Save and Continue, Submit), so the exact
+  // data-automation-id controls are the host-owned selector.
+  if (url.protocol === 'https:' && url.origin === 'https://betmgminc.wd5.myworkdayjobs.com' &&
+      (url.pathname === '/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply' ||
+       url.pathname.startsWith('/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply/'))) {
+    return {
+      submitSelector: 'button[data-automation-id="createAccountSubmitButton"], button[data-automation-id="signInSubmitButton"], button[data-automation-id="bottom-navigation-next-button"], button[data-automation-id="pageFooterNextButton"], button[data-automation-id="pageFooterSubmitButton"], button[data-automation-id="submitButton"]',
+      acceptAnySubmitLabel: true,
+      successSelector: '[data-automation-id="thankYouMessage"], [data-automation-id="applicationSubmitted"], main h1, main h2, main [role="status"], main [role="alert"]',
+      confirmationPaths: ['/en-US/BetMGM/jobTasks/completed/application'],
+      continuationPathPrefixes: ['/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply/'],
+      scopeApplicationUrl: BETMGM_WORKDAY_APPLY_URL,
+    };
+  }
   // HiringPlatform forms use a job/stage/locale path and native form submits.
   // Posting UUID routes cannot grant this adapter; bind the observed form first.
   if (url.protocol === 'https:' && /^[a-z0-9-]+\.hiringplatform\.com$/i.test(url.hostname) &&
@@ -128,12 +158,13 @@ export class ManagedListeners {
         if (saved) this.savedAnswers++;
       }).catch(() => { this.error = 'Could not save an answer. Existing saved answers were preserved.'; });
     }, scope.employerName);
+    const adapter = submissionAdapter(scope.applicationUrl);
     this.observer = await installManagedSubmissionObserver(page, {
       opportunityId: scope.opportunityId,
       sessionId: 'managed-' + randomUUID(),
-      applicationUrl: scope.applicationUrl,
+      applicationUrl: adapter.scopeApplicationUrl ?? scope.applicationUrl,
       opportunityUrl: scope.opportunityUrl,
-      ...submissionAdapter(scope.applicationUrl),
+      ...adapter,
       onLeverAttempt: event => {
         if (generation !== this.generation || !this.leverAttempt) return;
         try { this.leverAttempt(event); }

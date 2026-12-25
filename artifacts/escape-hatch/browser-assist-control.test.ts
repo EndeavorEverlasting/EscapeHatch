@@ -63,6 +63,19 @@ test('existing-tab selection is exact, unique and performs no navigation or form
   } finally { await browser.close(); }
 });
 
+test('existing-tab selection accepts only declared descendant steps of the saved apply URL', async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const context = await browser.newContext();
+  const root = 'https://betmgminc.wd5.myworkdayjobs.com/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply';
+  try {
+    await context.route('https://betmgminc.wd5.myworkdayjobs.com/**', route => route.fulfill({ contentType: 'text/html', body: '<main>Create Account</main>' }));
+    const step = await context.newPage(); await step.goto(root + '/applyManually');
+    assert.equal(selectExistingApplicationPage(context, root, step.url()), step);
+    const sibling = await context.newPage(); await sibling.goto(root.replace('JR100818', 'JR999999') + '/applyManually');
+    assert.throws(() => selectExistingApplicationPage(context, root, sibling.url()), /does not match/);
+  } finally { await browser.close(); }
+});
+
 test('reviewed Lever flow preserves the exact tab and checks the résumé again after rejection', async () => {
   const root = await fs.mkdtemp(path.join(tmpdir(), 'eh-bind-existing-'));
   const browser = await chromium.launch({ channel: 'chrome', headless: true });

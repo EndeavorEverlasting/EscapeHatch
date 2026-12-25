@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
-import { ManagedListeners, readSubmissionReceipts, migrateSubmissionReceipts, submissionAdapter, submissionReceiptFile } from './managed-listeners.ts';
+import { ManagedListeners, readSubmissionReceipts, migrateSubmissionReceipts, submissionAdapter, submissionReceiptFile, BETMGM_WORKDAY_APPLY_URL } from './managed-listeners.ts';
 import { readPreferences, savePreferences, mergePreferenceEdits, updatePreferences, clearPreferences } from './preference-file.ts';
 import { emptyPreferences, matchQuestion, normalizeQuestion } from './src/lib/application-preferences.ts';
 import { fillSavedPreferences } from './managed-form.ts';
@@ -290,6 +290,74 @@ test('managed Broadcastwell receipt is withheld through extra questions and empl
     }
     assert.equal(state, 'CONFIRMED');
     assert.equal((await listeners.status()).receipts.length, 1);
+  } finally {
+    await listeners.dispose(); await browser.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('BetMGM Workday adapter binds only the exact job apply subtree and its descendants', () => {
+  const applyRoot = '/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply';
+  const adapter = submissionAdapter(BETMGM_WORKDAY_APPLY_URL + '/applyManually');
+  assert.equal(adapter.acceptAnySubmitLabel, true);
+  assert.equal(adapter.scopeApplicationUrl, BETMGM_WORKDAY_APPLY_URL);
+  assert.deepEqual(adapter.continuationPathPrefixes, [applyRoot + '/']);
+  assert.deepEqual(adapter.confirmationPaths, ['/en-US/BetMGM/jobTasks/completed/application']);
+  assert.match(adapter.submitSelector, /createAccountSubmitButton/);
+  assert.match(adapter.submitSelector, /bottom-navigation-next-button/);
+  assert.equal(submissionAdapter(BETMGM_WORKDAY_APPLY_URL).scopeApplicationUrl, BETMGM_WORKDAY_APPLY_URL);
+  for (const invalid of [
+    BETMGM_WORKDAY_APPLY_URL.replace('JR100818', 'JR999999'),
+    BETMGM_WORKDAY_APPLY_URL.replace('betmgminc.wd5', 'acme.wd5'),
+    BETMGM_WORKDAY_APPLY_URL.replace('https:', 'http:'),
+    BETMGM_WORKDAY_APPLY_URL.replace('myworkdayjobs.com', 'myworkdayjobs.com.evil.test'),
+    BETMGM_WORKDAY_APPLY_URL.replace('/en-US/BetMGM/', '/en-US/Other/'),
+  ]) {
+    assert.equal(submissionAdapter(invalid).submitSelector, '#root button');
+    assert.equal(submissionAdapter(invalid).scopeApplicationUrl, undefined);
+  }
+});
+
+test('BetMGM Workday multi-step flow arms on /apply/applyManually and confirms only on an explicit receipt', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eh-workday-'));
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const page = await browser.newPage();
+  const applyRoot = '/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply';
+  const listeners = new ManagedListeners(path.join(root, 'receipts.json'), path.join(root, 'preferences.json'));
+  try {
+    await page.route('https://betmgminc.wd5.myworkdayjobs.com/**', route => route.fulfill({ contentType: 'text/html', body: `
+      <main id="root">
+        <form id="account"><label>Email<input data-automation-id="email" type="text"></label>
+        <label>Password<input data-automation-id="password" type="password"></label>
+        <button type="submit" data-automation-id="createAccountSubmitButton">Create Account</button></form>
+      </main>
+      <script>
+        document.getElementById('account').onsubmit = event => {
+          event.preventDefault();
+          document.getElementById('root').innerHTML = '<form id="info"><label>First name<input></label><button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button></form>';
+          document.querySelector('#info button').onclick = () => {
+            document.getElementById('root').innerHTML = '<h2>Review</h2><button type="button" data-automation-id="bottom-navigation-next-button">Submit</button>';
+            document.querySelector('#root button').onclick = () => {
+              document.getElementById('root').innerHTML = '<h2 data-automation-id="thankYouMessage">Thank you for your application.</h2>';
+            };
+          };
+        };
+      </script>` }));
+    await page.goto(BETMGM_WORKDAY_APPLY_URL + '/applyManually');
+    await listeners.attach(page, { opportunityId: 'tracker-betmgm-project-manager-r52', applicationUrl: page.url(), opportunityUrl: BETMGM_WORKDAY_APPLY_URL, employerName: 'BetMGM' }, false);
+    assert.equal((await listeners.arm()).submission?.state, 'ARMED');
+    assert.equal(await page.locator('input[type="password"]').inputValue(), '');
+    await page.getByRole('button', { name: 'Create Account' }).click();
+    let status = await listeners.status();
+    assert.notEqual(status.submission?.state, 'CONFIRMED');
+    await page.getByRole('button', { name: 'Save and Continue' }).click();
+    status = await listeners.status();
+    assert.notEqual(status.submission?.state, 'CONFIRMED');
+    await page.getByRole('button', { name: 'Submit' }).click();
+    for (let i = 0; i < 80 && status.submission?.state !== 'CONFIRMED'; i++) { await new Promise(resolve => setTimeout(resolve, 25)); status = await listeners.status(); }
+    assert.equal(status.submission?.state, 'CONFIRMED');
+    assert.equal(status.receipts.length, 1);
+    assert.equal(status.receipts[0].applicationPath, applyRoot);
   } finally {
     await listeners.dispose(); await browser.close();
     await fs.rm(root, { recursive: true, force: true });

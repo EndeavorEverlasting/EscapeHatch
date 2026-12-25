@@ -31,6 +31,10 @@ Do not equate **ARMED** with successful submission or **CONFIRMED** with remote 
 
 When the installed runtime is unavailable, do not kill or restart the occupied port blindly: use `Status-EscapeHatch.cmd` to distinguish `OWNED_HEALTHY`, `OWNED_UNHEALTHY`, `STOPPED`, and `FOREIGN_CONFLICT` before acting. The existing company application tab and any uncommitted work must be preserved.
 
+## Workday (BetMGM) apply scope
+
+The BetMGM Workday adapter is exact: host `betmgminc.wd5.myworkdayjobs.com` and the single job path `/en-US/BetMGM/job/Remote-New-Jersey/Project-Manager_JR100818/apply` plus its `/apply/` descendants such as `/apply/applyManually`. Other jobs, tenants, hosts or schemes fall back to the default `#root button` adapter. The listener binds the saved `/apply` URL as the scope root, so **Track existing application tab** accepts the current Workday step (for example `/apply/applyManually`) and arming is allowed on any declared descendant step. Workday step labels change (Create Account, Save and Continue, Submit), so the adapter uses Workday `data-automation-id` controls rather than button text. A receipt still needs a trusted user attempt followed by a unique explicit confirmation with no remaining application questions or controls. Password fields are never filled, recorded or included in snapshots. The real intermediate steps and confirmation page remain unverified until a real operator-driven session observes them.
+
 The first provider write to the canonical tracker is a separate acceptance gate: its `Applied?` column can be a validated `☐/☑` text dropdown rather than a boolean, `Date Applied` can be a date-validated numeric Sheets serial, and `Status` may initially read `Research`. The deterministic writer must preserve those native cell types, match a unique real opportunity, and read back all three changed values without downgrading later employer status. Synthetic boolean-only fixtures are insufficient. No automatic Google OAuth setup, credential inheritance from ChatGPT, or remote write is claimed merely by enabling the listener.
 
 ## Why this exists

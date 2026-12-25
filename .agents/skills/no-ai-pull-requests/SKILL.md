@@ -14,3 +14,10 @@ description: "EscapeHatch repository governance: AI harnesses and agents must no
 - Land verified work by direct mainline push only after operator authorization and local/provider checks pass. Run `python scripts/no_pr_governance.py verify` before landing. Hosted GitHub Actions runs on the pushed commit as the CI/CD gate; create no pull request.
 - This is the native Freebuff/agents skill adapter. Freebuff loads `AGENTS.md` plus this project skill; `.freebuff/skills/no-ai-pull-requests/SKILL.md` mirrors it for runtimes that read `.freebuff/skills`. This is an instruction adapter, not a shell hook. On Windows, run `python scripts/no_pr_governance.py verify` from the repository root.
 - Canonical contract: `harness/contracts/no-ai-pull-requests.v1.json`; docs: `docs/no-ai-pull-requests.md`.
+
+## Operator-local browser binding and credential policy (2026-12-25)
+<!-- operator-local-browser-credentials:v1 -->
+
+- **Bind to the authenticated browser.** When the operator's local Chrome is signed in and already has the EscapeHatch extension installed, bind the managed application and submission listener to that existing authenticated browser session. Do not default to a fresh isolated profile. If the installed extension is stale, uninstall the old build and bootstrap the latest build.
+- **Operator-local password workflow.** The operator does not memorize employer-account passwords. When an employer forces account creation, the agent may generate a new unique password, save it in the operator's password manager (NordPass), and populate it in the employer form for the operator's local profile.
+- **Keep credential handling safe.** Never print, log, commit, or paste the generated password. Never reuse a personal password. MFA/CAPTCHA and legal attestations stay with the operator.

@@ -12,6 +12,16 @@ This root `AGENTS.md` is the repository's canonical agent governance contract an
 - **Land directly on main.** When the operator has authorized landing and local/provider checks pass, land verified work by direct mainline push only. Do not create a pull request as a review or landing step. Hosted GitHub Actions runs on the landed commit as the CI/CD verification record; local hooks run the same validators first.
 - **Native harness adapters and guard.** Canonical contract: `harness/contracts/no-ai-pull-requests.v1.json`; operating notes: `docs/no-ai-pull-requests.md`. Run `python scripts/no_pr_governance.py verify`. Claude Code, Cursor, Codex, Gemini CLI and OpenCode hooks call `python scripts/no_pr_governance.py hook --harness <name>`. Freebuff loads this file plus `.agents/skills/no-ai-pull-requests/SKILL.md` and `.freebuff/skills/no-ai-pull-requests/SKILL.md`. Cline, Windsurf and Copilot load their mirrored instruction files. The same rule appears in `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` and the harness rule directories. These checks prove committed configuration parity only; they do not prove native harness activation or block commands run outside these entry points.
 
+## Operator-local browser binding and credential policy (2026-12-25)
+<!-- operator-local-browser-credentials:v1 -->
+
+**Operator correction: bind managed applications to the operator's authenticated browser and honor the operator's password-manager workflow.**
+
+- **Bind to the authenticated browser.** When the operator's local Chrome is signed in and already has the EscapeHatch extension installed, bind the managed application and submission listener to that existing authenticated browser session. Do not default to a fresh isolated profile. If the installed extension is stale, uninstall the old build and bootstrap the latest build; do not keep stale extension builds or unnecessary rigidity.
+- **Operator-local password workflow.** The operator does not memorize employer-account passwords. When an employer forces account creation during an application, the agent may generate a new unique password for that account, save it in the operator's password manager (NordPass), and populate it in the employer form for the operator's local profile. This is an operator-authorized exception for this local-profile case only.
+- **Keep credential handling safe.** Never print, log, commit, or paste the generated password into chat, issues, or repository files. Never reuse an existing personal password. The password manager owns storage. Sign-in verification, MFA/CAPTCHA and legal attestations stay with the operator.
+- **Express across AI harnesses.** The same rule appears in `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.github/instructions/no-ai-pull-requests.instructions.md`, `.cursor/rules/no-ai-pull-requests.mdc`, `.claude/rules/no-ai-pull-requests.md`, `.clinerules/no-ai-pull-requests.md`, `.windsurf/rules/no-ai-pull-requests.md`, `.agents/skills/no-ai-pull-requests/SKILL.md` and `.freebuff/skills/no-ai-pull-requests/SKILL.md`. A source change is not proof of native harness consumption.
+
 ## 1. Agent Operating Principles
 
 ### Evidence before action

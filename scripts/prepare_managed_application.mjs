@@ -190,6 +190,7 @@ async function main() {
 
   const arm = await request('/listeners', {
     opportunityId: opportunity.id,
+    url: opportunity.url,
     trackSubmission: true,
     recordAnswers: true,
     employerName: opportunity.company || '',

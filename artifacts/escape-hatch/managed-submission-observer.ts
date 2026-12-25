@@ -39,7 +39,7 @@ export type SubmissionObserverOptions = {
   /** Host-owned selector for a possible form transition; its label is NOT terminality evidence. */
   submitSelector: string;
   expectedSubmitText?: string;
-  /** Exact-host adapter opt-in: form[type=submit] may say Next, Continue, Submit or something else. */
+  /** Exact-host adapter opt-in: host-owned selector controls may say Create Account, Next, Continue, Submit or something else. */
   acceptAnySubmitLabel?: boolean;
   /** Host-owned success-only container; body/main and job-description containers are invalid. */
   successSelector: string;
@@ -186,7 +186,7 @@ export async function installManagedSubmissionObserver(page: Page, options: Subm
     const normalize = (value: string) => value.replace(/\s+/g, ' ').trim().toLowerCase();
     const matchesSubmit = (element: Element) => visible(element) && (
       acceptAnySubmitLabel
-        ? ((element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.type === 'submit' && !!element.closest('form'))
+        ? (element instanceof HTMLButtonElement || element instanceof HTMLInputElement)
         : normalize((element as HTMLElement).innerText || element.getAttribute('value') || '') === normalize(expectedSubmitText)
     );
     const terminals = () => Array.from(document.querySelectorAll(submitSelector)).filter(matchesSubmit);
@@ -211,7 +211,7 @@ export async function installManagedSubmissionObserver(page: Page, options: Subm
       const controls = terminals();
       const containers = Array.from(document.querySelectorAll(successSelector)).filter(visible);
       // Explicit receipt language only. Generic Thanks, a URL or a hidden posting quote fails closed.
-      const receiptPattern = /^(?:(?:success[.!]? )?(?:we(?:'ve| have) (?:successfully )?received your application|your application (?:has been|was) (?:successfully )?(?:received|submitted)|application (?:successfully )?submitted(?: successfully)?|thank you for (?:submitting your application(?: for the [a-z0-9 ,.'&()\/-]{1,160} with [a-z0-9 ,.'&()\/-]{1,160})?|applying(?: to [a-z0-9 .&-]+)?)))[.!]?(?: we(?:'ll| will) contact you if there are next steps\.)?$/i;
+      const receiptPattern = /^(?:(?:success[.!]? )?(?:we(?:'ve| have) (?:successfully )?received your application|your application (?:has been|was) (?:successfully )?(?:received|submitted)|application (?:successfully )?submitted(?: successfully)?|thank you for (?:submitting your application(?: for the [a-z0-9 ,.'&()\/-]{1,160} with [a-z0-9 ,.'&()\/-]{1,160})?|applying(?: to [a-z0-9 .&-]+)?|your application(?: for the [a-z0-9 ,.'&()-]{1,160})?)))[.!]?(?: we(?:'ll| will) contact you if there are next steps\.)?$/i;
       const processingPattern = /^(?:your application (?:is being|is currently being) processed|we (?:are|re) processing your application|application (?:is being processed|under review)|your application is under review)[.!]?$/i;
       const matches = containers.filter(element => receiptPattern.test(normalize((element as HTMLElement).innerText).replaceAll('\u2019', "'")));
       const distinct = matches.filter(element => !matches.some(other => other !== element && element.contains(other)));
@@ -278,7 +278,11 @@ export async function installManagedSubmissionObserver(page: Page, options: Subm
       if (disposed) throw new Error('Listener disposed.');
       if (confirmed) throw new Error('Submission already confirmed; start a new bound session for another application.');
       const actual = new URL(page.url());
-      if (actual.origin !== application.origin || actual.pathname !== application.pathname) throw new Error('Cannot arm on a different application.');
+      // Multi-step adapters bind the saved apply URL and continue on its
+      // declared descendant steps (for example /apply/applyManually).
+      const armable = actual.pathname === application.pathname ||
+        continuations.some(prefix => actual.pathname.startsWith(prefix));
+      if (actual.origin !== application.origin || !armable) throw new Error('Cannot arm on a different application.');
       if (application.origin === 'https://jobs.lever.co' && ['PENDING', 'PROCESSING'].includes(current.state)) {
         throw new Error('The existing Lever attempt is still awaiting an employer response.');
       }

@@ -219,11 +219,20 @@ export async function observeWorkdayPageSignals(page: Page): Promise<WorkdayPage
       return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
     };
     const anyVisible = (selector: string) => Array.from(document.querySelectorAll(selector)).some(visible);
-    const headings = Array.from(document.querySelectorAll('h1, h2, [data-automation-id="pageHeader"] h1'));
-    const headingText = headings
-      .map(element => (element.textContent || '').replace(/\s+/g, ' ').trim())
-      .find(text => /^(?:my information|my experience|application questions|voluntary disclosures?|review)\b/i.test(text))
-      || (headings[0]?.textContent || '').replace(/\s+/g, ' ').trim();
+    const stepTitle = /^(?:my information|my experience|application questions|voluntary disclosures?|review)\b/i;
+    const normalText = (element: Element) => (element.textContent || '').replace(/\s+/g, ' ').trim();
+    const headings = Array.from(document.querySelectorAll(
+      'h1, h2, h3, h4, h5, h6, [role="heading"], [data-automation-id="pageHeader"], [data-automation-id="pageTitle"], [data-automation-id="pageHeader"] *, [data-automation-id="pageTitle"] *',
+    )).filter(visible).map(normalText);
+    const progress = Array.from(document.querySelectorAll('[aria-current="step"], [data-automation-id*="progress" i] li'))
+      .filter(visible)
+      .map(element => normalText(element).replace(/^.*?\bcurrent step\s+\d+\s+of\s+\d+\s*/i, '').trim());
+    const headingText = [...headings, ...progress].find(text => stepTitle.test(text))
+      || headings[0]
+      || progress[0]
+      || '';
+    const submitByText = Array.from(document.querySelectorAll('button, [role="button"]'))
+      .some(element => visible(element) && normalText(element).toLowerCase() === 'submit');
     return {
       origin: location.origin,
       pathname: location.pathname,
@@ -234,7 +243,7 @@ export async function observeWorkdayPageSignals(page: Page): Promise<WorkdayPage
       hasSignInSubmit: anyVisible(controls.signInSubmit),
       hasResumeFileInput: anyVisible('input[type="file"]'),
       hasNextControl: anyVisible(controls.next),
-      hasSubmitControl: anyVisible(controls.submit),
+      hasSubmitControl: anyVisible(controls.submit) || submitByText,
       hasThankYouMessage: anyVisible(controls.thankYouMessage),
       challengeVisible: anyVisible('iframe[title*="challenge" i], iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], input[autocomplete="one-time-code"]'),
     };

@@ -14,6 +14,18 @@ import { planWorkdayProfilePopulation } from './workday-profile-population.ts';
 
 const provenance = { source: 'resume', label: 'Synthetic reviewed resume', capturedAt: '2026-12-24T00:00:00.000Z' };
 
+function reviewPageHtml() {
+  return `<!doctype html><html><body>
+    <div>Application Progress</div>
+    <ul>
+      <li>My Experience</li>
+      <li aria-current="step">current step 5 of 5Review</li>
+    </ul>
+    <div>Review</div>
+    <div role="button">Submit</div>
+  </body></html>`;
+}
+
 function syntheticCareerProfile() {
   return {
     schema: 'escape-hatch-assist',
@@ -313,6 +325,32 @@ test('REVIEW reports OPERATOR_SUBMIT unexecuted and FINAL_SUBMIT does not block 
     assert.deepEqual(summary.executedActions, []);
     assert.equal(summary.unexecutedActions.length, 1);
     assert.equal(summary.unexecutedActions[0].reason, 'operator_gate_final_submit');
+  } finally { await browser.close(); }
+});
+
+test('live-shaped Review page with a progress label is classified as REVIEW', async () => {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const context = await browser.newContext();
+  try {
+    await context.route('https://betmgminc.wd5.myworkdayjobs.com/**', route =>
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: reviewPageHtml() }));
+    const page = await context.newPage();
+    await page.goto(workdayUrl);
+    const observation = await planWorkdayProfileForPage(page, {
+      profile: { linkedin_url: 'https://www.linkedin.com/in/synthetic-profile' },
+      resume: { fileName: 'synthetic-resume.pdf', approved: true, reviewed: true },
+    });
+    assert.equal(observation.applicable, true);
+    assert.equal(observation.owned, true);
+    assert.equal(observation.step, 'REVIEW');
+    assert.equal(observation.classificationHold, null);
+    assert.ok(observation.plan);
+    assert.deepEqual(observation.plan!.operatorGates, ['FINAL_SUBMIT']);
+    const outcomes = await executeWorkdayProfilePlan(page, observation.plan!);
+    assert.deepEqual(outcomes, [{
+      kind: 'OPERATOR_SUBMIT', target: 'submit', status: 'unexecuted', reason: 'operator_gate_final_submit',
+    }]);
+    assert.deepEqual(workdayPopulationBlockers(observation, outcomes), []);
   } finally { await browser.close(); }
 });
 

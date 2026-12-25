@@ -116,7 +116,9 @@ export function submissionAdapter(applicationUrl: string): SubmissionAdapter {
 }
 
 export class ManagedListeners {
-  readonly implementationVersion = 8;
+  // Bump when the submission adapter changes so a hot-reloaded runtime replaces
+  // a stale cached collector instead of arming with old selectors.
+  readonly implementationVersion = 9;
   private leverAttempt: ((event: LeverAttemptEvent) => void) | null = null;
   private page: Page | null = null;
   private stopMemory: (() => Promise<void>) | null = null;

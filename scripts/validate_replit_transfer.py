@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 from pathlib import Path
-import json, re, sys
+import json, re, subprocess, sys
 ROOT=Path(__file__).resolve().parents[1]
+SANCTIONED_AGENT_MIRROR={'.agents/skills/no-ai-pull-requests/SKILL.md'}
 errors=[]
 required=[
  'artifacts/escape-hatch/src/App.tsx','artifacts/escape-hatch/src/lib/storage.ts',
@@ -11,7 +12,23 @@ required=[
  'docs/migrations/REPLIT_TRANSFER_2026-09-20.md']
 for rel in required:
     if not (ROOT/rel).is_file(): errors.append(f'missing {rel}')
-for rel in ['.replit','.replitignore','replit.md','.agents','attached_assets','.conversation']:
+# .agents is intentionally present for the tracked no-AI-PR governance mirror
+# (#262). Reject any other tracked .agents path as donor residue. Untracked
+# harness-installed skills in a local workspace are not repository residue.
+tracked_agents=None
+try:
+    result=subprocess.run(['git','-C',str(ROOT),'ls-files','-z','--','.agents'],
+                          check=True,capture_output=True)
+    tracked_agents=[p for p in result.stdout.decode('utf-8').split('\0') if p]
+except Exception:
+    tracked_agents=None
+if tracked_agents is None:
+    if (ROOT/'.agents').exists(): errors.append('forbidden donor residue tracked/present: .agents')
+else:
+    for path in tracked_agents:
+        if path not in SANCTIONED_AGENT_MIRROR:
+            errors.append(f'forbidden donor residue tracked: {path}')
+for rel in ['.replit','.replitignore','replit.md','attached_assets','.conversation']:
     if (ROOT/rel).exists(): errors.append(f'forbidden donor residue tracked/present: {rel}')
 plans=sorted((ROOT/'docs/plans').glob('task-*.md'))
 refs=[]

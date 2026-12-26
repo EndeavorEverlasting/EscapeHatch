@@ -1,0 +1,15 @@
+{
+  "schema_version": "escapehatch.application-packet-continuation/v1",
+  "owner": "docs/agent/P04_APPLICATION_PACKET_AUTOPOPULATE_PLAN_2026-12-09.md",
+  "parent_issue": "https://github.com/EndeavorEverlasting/EscapeHatch/issues/69",
+  "implementation_issue": "https://github.com/EndeavorEverlasting/EscapeHatch/issues/260",
+  "selector": "scripts/application_packet_continuation.py",
+  "input_authority": "Caller-supplied sanitized observations are not credential, approval, source truth, provider readback or effect evidence",
+  "status_dimensions": ["application", "posting", "private_sources", "packet", "tracker", "managed_form", "submission_receipt"],
+  "default_worker_actions": ["VERIFY_POSTING", "RECOVER_PRIVATE_SOURCE", "GENERATE_AND_VERIFY_PACKET", "UPSERT_CANONICAL_TRACKER", "RECOVER_MANAGED_BROWSER", "LAUNCH_MANAGED_FORM", "PREFILL_SAFE_FIELDS"],
+  "eliminated_subjective_preflight": ["choose_between_ready_tasks", "choose_document_tone_from_scratch", "approve_before_generating_private_draft", "approve_before_reusing_sourced_non_sensitive_answers", "ask_to_create_existing_missing_packet", "request_new_credentials_when_existing_provider_is_available"],
+  "operator_only": ["terminal_submit", "legal_or_eeo_attestation", "eligibility_declaration", "captcha_mfa_or_login", "new_account_permission", "payment_or_purchase", "irreversible_effect", "privacy_or_policy_conflict"],
+  "provenance": "Source versions, opportunity identity, claim evidence and provider readbacks remain in private store; Git has synthetic input shapes only",
+  "runtime": "The selector chooses next actions; host work graph, broker, provider/ATS authority and reviewer still admit effects. Selection is never execution.",
+  "tests": "python -m unittest discover -s tests -p test_application_packet_continuation.py -v"
+}
